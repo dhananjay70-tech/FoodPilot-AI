@@ -1,0 +1,454 @@
+# FoodPilot AI — Phase 3: Authentication, User Profiles & Evaluation Token
+
+## 1. Project Overview
+
+You are working on FoodPilot AI, an AI-powered food ordering platform built for the Twiggy Genie assessment.
+
+The platform will allow users to:
+- Create accounts and log in.
+- Save their personal food preferences.
+- Discover restaurants and dishes.
+- Maintain dietary and allergy preferences.
+- Use AI-powered food ordering through MCP tools in later phases.
+
+Your current responsibility is ONLY Phase 3: Authentication and User Management.
+
+Do not start AI agent, MCP server, recommendation engine, or advanced ordering implementation in this phase.
+
+---
+
+## 2. Existing Project Environment
+
+Phase 1 and Phase 2 are completed.
+
+### Technology Stack
+
+- Python 3.12
+- FastAPI
+- SQLAlchemy 2
+- PostgreSQL (Supabase)
+- Psycopg 3
+- Alembic
+- Pydantic
+- JWT authentication
+- React + Vite frontend
+
+### Existing Database
+
+PostgreSQL schema: `foodpilot`
+
+Existing tables:
+1. users
+2. user_profiles
+3. restaurants
+4. dishes
+5. carts
+6. cart_items
+7. orders
+8. order_items
+
+Dataset:
+- 120 restaurants
+- 3,000 dishes
+
+Existing verification:
+- Database connection successful.
+- Alembic migrations applied.
+- All existing health endpoints return HTTP 200.
+- Existing automated tests: 18/18 passing.
+
+### Important Environment Constraint
+
+The project runs on native Windows ARM64 with Python 3.12.
+
+Psycopg 3 uses ARM64-compatible libpq DLLs located inside the existing virtual environment.
+
+Do not modify or reinstall the working database driver configuration.
+
+---
+
+## 3. First Task: Inspect Before Coding
+
+Before making changes, inspect:
+
+- `Backend/app/main.py`
+- `Backend/app/core/config.py`
+- `Backend/app/core/database.py`
+- `Backend/app/core/security.py`
+- `Backend/app/models/`
+- `Backend/app/schemas/`
+- `Backend/app/api/routes/`
+- `Backend/app/services/`
+- `Backend/tests/`
+- `Backend/alembic/`
+- Root README and ARCHITECTURE.md
+- The original Twiggy Genie assessment requirements, if available in the project.
+
+Understand the existing User and UserProfile models.
+
+Check which authentication-related fields already exist.
+
+Do not recreate existing models or duplicate database columns.
+
+Prepare a short implementation plan and identify any database migration requirements before coding.
+
+---
+
+## 4. User Registration
+
+Implement:
+
+`POST /api/v1/auth/register`
+
+### Expected behavior
+
+A new user should be able to register with:
+- Name
+- Email
+- Password
+
+Requirements:
+
+1. Validate all incoming fields using Pydantic.
+2. Validate email format.
+3. Ensure email addresses are unique.
+4. Hash passwords securely using the existing supported password hashing library.
+5. Never store plain-text passwords.
+6. Never return password hashes in API responses.
+7. Create the user record safely.
+8. Create the corresponding UserProfile when appropriate.
+9. Handle duplicate email errors with HTTP 409.
+10. Return an appropriate HTTP 201 response.
+
+Use a database transaction so partially created user/profile records are not left behind.
+
+---
+
+## 5. User Login
+
+Implement:
+
+`POST /api/v1/auth/login`
+
+### Expected behavior
+
+Accept:
+- Email
+- Password
+
+Requirements:
+
+1. Find the user using the registered email.
+2. Verify the submitted password against the stored password hash.
+3. Reject incorrect credentials with HTTP 401.
+4. Generate a signed JWT access token.
+5. Include the user's identifier in the token subject (`sub`).
+6. Include expiration (`exp`).
+7. Use the existing JWT secret and algorithm from configuration.
+8. Never expose secrets or password hashes.
+9. Return a standard token response.
+
+Example response structure:
+
+{
+  "access_token": "generated-token",
+  "token_type": "bearer",
+  "expires_in": 3600
+}
+
+Use the actual configured expiration rather than hardcoding inconsistent values.
+
+---
+
+## 6. JWT Authentication and Authorization
+
+Implement reusable authentication dependencies.
+
+Requirements:
+
+- Extract JWT from the Authorization Bearer header.
+- Verify token signature.
+- Verify token expiration.
+- Validate the subject.
+- Load the corresponding user from PostgreSQL.
+- Reject invalid or expired tokens with HTTP 401.
+- Reject inactive users if the existing model supports account status.
+- Provide a reusable `get_current_user` dependency.
+
+Protected routes must not trust user IDs supplied by the client when the authenticated identity is available from the token.
+
+---
+
+## 7. Current User Endpoint
+
+Implement:
+
+`GET /api/v1/auth/me`
+
+Requirements:
+
+- Require a valid JWT.
+- Return the authenticated user's basic information.
+- Include relevant profile information.
+- Never return password hashes or sensitive internal fields.
+
+---
+
+## 8. User Profile Management
+
+Implement:
+
+`GET /api/v1/profile`
+
+`PUT /api/v1/profile`
+
+### Profile fields
+
+Support the following preferences:
+
+**Dietary preference**
+- veg
+- jain
+- eggetarian
+- nonveg
+
+**Other fields**
+- Allergens
+- City
+- Budget
+
+Requirements:
+
+1. Validate dietary preference against allowed values.
+2. Store allergens in an appropriate structured format.
+3. Validate budget as a positive value.
+4. Allow users to update their own profiles only.
+5. Prevent users from accessing or modifying another user's profile.
+6. Return clear validation errors.
+7. Preserve existing profile data when fields are omitted, if using partial-update semantics.
+8. Use the existing UserProfile model and relationships.
+
+Do not introduce unnecessary profile fields without a reason.
+
+---
+
+## 9. CRITICAL: Mandatory Evaluation Token Endpoint
+
+Implement the assessment-required endpoint:
+
+`POST /api/eval/token`
+
+This endpoint is mandatory and must follow the original Twiggy Genie assessment specification exactly.
+
+Before implementation:
+
+1. Search the repository for the original assessment problem statement and API contract.
+2. Inspect existing evaluation-related files.
+3. Identify the exact required request fields, response structure, token claims, authentication behavior and status codes.
+4. Do not invent a different contract if the assessment specifies one.
+
+### Expected functional responsibility
+
+The evaluation endpoint must be able to authenticate or provision an evaluation user and issue a valid JWT containing the user identity and the required user-profile context.
+
+The profile context must support:
+
+- Dietary preference: veg, jain, eggetarian, nonveg.
+- Allergens.
+- City.
+- Budget.
+
+### Implementation requirements
+
+- Follow the exact assessment request and response format.
+- Validate all mandatory fields.
+- Validate dietary preference.
+- Validate budget and other profile values.
+- Persist the evaluation user/profile where required by the specification.
+- Generate a properly signed and expiring JWT.
+- Include the required identity and profile claims if specified.
+- Ensure the generated token works with the normal authentication dependency.
+- Keep evaluation-token logic separate from ordinary user signup/login logic where appropriate.
+- Handle invalid requests with clear HTTP status codes.
+- Do not expose JWT secrets.
+
+### Important
+
+Do not assume that `/api/eval/token` is identical to `/api/v1/auth/login`.
+
+The evaluator may call this endpoint directly without normal signup/login.
+
+Test this endpoint independently using the exact assessment contract.
+
+If the original specification cannot be found, stop and report the missing contract instead of inventing a potentially incompatible implementation.
+
+---
+
+## 10. API Response and Error Handling
+
+Use consistent response formats.
+
+Handle:
+
+- HTTP 400 — Invalid request.
+- HTTP 401 — Invalid credentials or authentication.
+- HTTP 403 — Insufficient permissions, where appropriate.
+- HTTP 404 — User/profile not found.
+- HTTP 409 — Duplicate email.
+- HTTP 422 — Pydantic validation errors.
+- HTTP 500 — Unexpected server errors.
+
+Do not return raw database exceptions, SQL statements, passwords or secrets.
+
+---
+
+## 11. Database and Migration Rules
+
+Inspect the existing models and migrations before making schema changes.
+
+If changes are required:
+
+1. Modify the existing models carefully.
+2. Generate an Alembic migration.
+3. Review the migration before executing it.
+4. Ensure all new tables and changes remain inside the `foodpilot` schema.
+5. Never drop or modify unrelated schemas.
+6. Preserve existing restaurant and dish records.
+
+Remember: the Supabase database is shared with other applications.
+
+Alembic must retain the existing `foodpilot` schema isolation filter.
+
+Never generate destructive migrations without explaining their impact.
+
+---
+
+## 12. Testing Requirements
+
+Create automated tests for:
+
+### Registration
+- Successful registration.
+- Duplicate email.
+- Invalid email.
+- Weak or invalid password.
+- Password hashing verification.
+
+### Login
+- Successful login.
+- Incorrect password.
+- Unknown email.
+- JWT generation.
+
+### Authentication
+- Valid JWT.
+- Invalid JWT.
+- Expired JWT.
+- Missing Authorization header.
+- Non-existent user.
+
+### User Profile
+- Fetch profile.
+- Update profile.
+- Invalid dietary preference.
+- Invalid budget.
+- Unauthorized access to another user's profile.
+
+### Evaluation Token
+- Valid evaluation request.
+- Invalid or missing fields.
+- Valid JWT generation.
+- Correct token claims.
+- Token accepted by protected endpoints.
+- Repeated evaluation requests handled according to the assessment specification.
+
+Testing must not depend on real user credentials or expose secrets.
+
+Use an isolated test database or safe test fixtures. Never delete production or development data to run tests.
+
+All previous 18 tests must continue passing.
+
+---
+
+## 13. Documentation
+
+Update the Backend README with:
+
+- Authentication architecture.
+- Registration flow.
+- Login flow.
+- JWT authentication flow.
+- Profile management.
+- Evaluation token endpoint.
+- API request/response examples.
+- Environment variables required.
+- How to run authentication tests.
+
+Update the root README and ARCHITECTURE.md if necessary.
+
+Never document real credentials or secrets.
+
+---
+
+## 14. Strict Project Rules
+
+- Use Python and JavaScript only.
+- Do not use TypeScript.
+- Do not use Docker.
+- Do not use Prisma.
+- Do not replace SQLAlchemy.
+- Do not replace Psycopg 3.
+- Do not modify original dataset files.
+- Do not modify unrelated PostgreSQL schemas.
+- Do not create duplicate database models.
+- Do not hardcode JWT secrets.
+- Do not expose passwords or credentials.
+- Do not push to GitHub without explicit approval.
+- Preserve the existing frontend.
+- Do not implement MCP or AI agents in this phase.
+
+---
+
+## 15. Execution Workflow
+
+Work in the following order:
+
+### Stage 1 — Inspection
+Inspect existing files and assessment requirements.
+
+### Stage 2 — Design
+Present the API design, authentication flow, token structure and required database changes.
+
+### Stage 3 — Implementation
+Implement registration, login, JWT dependencies and user profile APIs.
+
+### Stage 4 — Evaluation Endpoint
+Implement and independently verify `/api/eval/token` against the original assessment contract.
+
+### Stage 5 — Migration
+Generate and review any required Alembic migration before applying it.
+
+### Stage 6 — Testing
+Run all new and existing automated tests.
+
+### Stage 7 — Documentation
+Update project documentation.
+
+### Stage 8 — Final Report
+Report:
+
+- APIs implemented.
+- Request and response examples.
+- JWT authentication behavior.
+- Evaluation endpoint contract compliance.
+- Database changes and migration status.
+- Tests passed and failed.
+- Files created or modified.
+- Any remaining issues.
+- Git status.
+
+Start with Stage 1.
+
+Do not modify files until the inspection and implementation plan are presented.
+
+Wait for approval before making database migrations or other potentially destructive changes.

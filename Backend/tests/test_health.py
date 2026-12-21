@@ -21,7 +21,8 @@ def test_health() -> None:
     assert response.json() == {"status": "healthy", "service": "FoodPilot AI API"}
 
 
-def test_health_db_not_configured() -> None:
+def test_health_db_not_configured(monkeypatch) -> None:
+    monkeypatch.setattr(database, "engine", None)
     response = client.get("/health/db")
     assert response.status_code == 503
 

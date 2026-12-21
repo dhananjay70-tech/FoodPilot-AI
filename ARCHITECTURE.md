@@ -33,13 +33,13 @@ Backend/app/
 ├── core/
 │   ├── config.py    # Pydantic Settings (env-driven configuration)
 │   └── database.py  # SQLAlchemy engine, session factory, get_db dependency
-├── models/          # SQLAlchemy ORM models (Phase 2+)
-├── schemas/         # Pydantic request/response schemas (Phase 2+)
-├── api/routes/      # HTTP routers — health.py implemented in Phase 1
-├── services/        # business logic layer (Phase 2+)
+├── models/          # ORM models — all tables in the `foodpilot` PG schema
+├── schemas/         # Pydantic request/response schemas (Phase 3+)
+├── api/routes/      # HTTP routers — health.py implemented
+├── services/        # business logic layer (Phase 3+)
 ├── agent/           # AI agent orchestration (Phase 3+)
 ├── guardrails/      # input/output safety checks (Phase 3+)
-├── seed/            # dataset → database seeding (Phase 2+)
+├── seed/            # dataset import — app.seed.dataset_import (idempotent)
 └── simulator/       # order lifecycle simulation (Phase 4+)
 ```
 
@@ -63,8 +63,15 @@ Design rules:
 
 ## PostgreSQL integration
 
-- PostgreSQL is the single source of truth for users, restaurants, menus,
-  carts, and orders.
+- All application tables live in the dedicated **`foodpilot` schema**
+  (the database is shared with other apps; Alembic's `include_object`
+  filter and `version_table_schema` confine migrations to that schema).
+- Tables: `users`, `user_profiles`, `restaurants`, `dishes`, `carts`,
+  `cart_items`, `orders`, `order_items` — UUID PKs, dataset `source_id`
+  unique columns preserve `R001`/`D0001`-style ids.
+- The `dataset/` JSON files are imported read-only by
+  `Backend/app/seed/dataset_import.py` (idempotent, batched,
+  `ON CONFLICT (source_id) DO NOTHING`): 120 restaurants, 3,000 dishes.
 - SQLAlchemy 2.0 provides the ORM; Psycopg 3 is the DBAPI driver
   (`postgresql+psycopg://` URLs).
 - Alembic manages schema migrations (`alembic/` inside `Backend/`).
@@ -90,10 +97,16 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
 
+## Phase 2 scope (completed)
+
+Phase 2 delivered: 8 SQLAlchemy models in the `foodpilot` schema, Alembic
+migrations (initial schema + spice_level fix), and the idempotent dataset
+import (120 restaurants, 3,000 dishes verified).
+
 ## Phase 1 scope
 
-Phase 1 delivers only the foundation: project structure, Python environment,
+Phase 1 delivered only the foundation: project structure, Python environment,
 FastAPI skeleton with health endpoints, database configuration, Alembic
 setup, frontend scaffold verification, tests, docs, and Git/GitHub prep.
-Business features (auth, restaurants, cart, orders, agent, MCP tools,
-guardrails, seeding, simulation, evals) are implemented in later phases.
+Remaining features (auth APIs, restaurant/menu/cart/order APIs, agent, MCP
+tools, guardrails, order simulation, evals) are implemented in later phases.

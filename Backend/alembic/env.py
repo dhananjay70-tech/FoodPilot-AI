@@ -14,6 +14,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import settings  # noqa: E402
 from app.core.database import Base  # noqa: E402
+import app.models  # noqa: E402,F401  (register all models on Base.metadata)
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -37,6 +38,27 @@ target_metadata = Base.metadata
 # my_important_option = config.get_main_option("my_important_option")
 # ... etc.
 
+TARGET_SCHEMA = "foodpilot"
+
+
+def include_object(obj, name, type_, reflected, compare_to):
+    """Restrict autogenerate to the foodpilot schema only.
+
+    This database is shared with other applications; without this filter
+    Alembic would try to drop unrelated tables in other schemas.
+    """
+    if type_ == "table":
+        return getattr(obj, "schema", None) == TARGET_SCHEMA
+    if type_ in (
+        "index",
+        "unique_constraint",
+        "foreign_key_constraint",
+        "check_constraint",
+    ):
+        table = getattr(obj, "table", None)
+        return table is None or getattr(table, "schema", None) == TARGET_SCHEMA
+    return True
+
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode.
@@ -56,6 +78,8 @@ def run_migrations_offline() -> None:
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
+        version_table_schema=TARGET_SCHEMA,
+        include_object=include_object,
     )
 
     with context.begin_transaction():
@@ -77,7 +101,10 @@ def run_migrations_online() -> None:
 
     with connectable.connect() as connection:
         context.configure(
-            connection=connection, target_metadata=target_metadata
+            connection=connection,
+            target_metadata=target_metadata,
+            version_table_schema=TARGET_SCHEMA,
+            include_object=include_object,
         )
 
         with context.begin_transaction():

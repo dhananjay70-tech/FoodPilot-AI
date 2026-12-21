@@ -8,14 +8,25 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import health
+from app.core import database
 from app.core.config import settings
+from app.core.database import DatabaseUnavailableError
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     logger.info("Starting %s (%s)", settings.app_name, settings.app_env)
+    try:
+        database.verify_connection()
+    except DatabaseUnavailableError as exc:
+        logger.error("Database connection failed: %s", exc)
+    except Exception as exc:
+        logger.error("Database connection check failed: %s", type(exc).__name__)
+    else:
+        logger.info("Database connected successfully (Supabase PostgreSQL)")
     yield
     logger.info("Shutting down %s", settings.app_name)
 

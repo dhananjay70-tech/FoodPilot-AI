@@ -31,14 +31,14 @@ persistence, and an evaluation suite.
 FoodPilot AI/
 ├── Backend/                  # FastAPI backend (single backend for everything)
 │   ├── app/
-│   │   ├── core/             # config, database, security
-│   │   ├── models/           # SQLAlchemy ORM models (future phases)
+│   │   ├── core/             # config, database
+│   │   ├── models/           # SQLAlchemy models (users, restaurants, dishes, cart, orders)
 │   │   ├── schemas/          # Pydantic schemas (future phases)
 │   │   ├── api/routes/       # HTTP routers (health implemented)
 │   │   ├── services/         # business logic (future phases)
 │   │   ├── agent/            # AI agent orchestration (future phases)
 │   │   ├── guardrails/       # agent safety guardrails (future phases)
-│   │   ├── seed/             # dataset seeding (future phases)
+│   │   ├── seed/             # dataset import (dataset_import.py)
 │   │   └── simulator/        # order lifecycle simulator (future phases)
 │   ├── alembic/              # database migrations
 │   ├── tests/                # pytest suite
@@ -154,6 +154,17 @@ pytest
 
 Tests use `fastapi.testclient` + HTTPX and mocked database checks — no real
 credentials required.
+
+## Database
+
+PostgreSQL (Supabase) with all application tables in the **`foodpilot` schema**:
+`users`, `user_profiles`, `restaurants`, `dishes`, `carts`, `cart_items`,
+`orders`, `order_items`. UUID primary keys; original dataset ids
+(`R001`–`R120`, `D0001`–`D3000`) are preserved in unique `source_id` columns.
+
+- 120 restaurants and 3,000 dishes are seeded from `dataset/` (read-only).
+- Re-run the idempotent import: `cd Backend && python -m app.seed.dataset_import`
+- Migrations: `cd Backend && alembic upgrade head` (see `Backend/README.md`).
 
 ## Database migrations (Alembic)
 
