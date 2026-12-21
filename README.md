@@ -1,0 +1,189 @@
+# FoodPilot AI
+
+AI-powered food ordering platform built as part of the Twiggy Genie assessment.
+FoodPilot AI combines a React frontend, a modular FastAPI backend, an AI agent
+(orchestrated inside the backend), a standalone MCP server, PostgreSQL
+persistence, and an evaluation suite.
+
+## Project features (planned)
+
+- Conversational AI food ordering via an in-backend AI agent
+- Restaurant and menu browsing powered by the Twiggy Genie dataset
+- Cart and order management with order lifecycle simulation
+- Guardrails for safe agent behavior
+- MCP server exposing food-ordering tools to external AI assistants
+- Automated evaluation scripts for agent quality
+
+## Technology stack
+
+| Layer    | Technologies                                             |
+| -------- | -------------------------------------------------------- |
+| Frontend | React, Vite, JavaScript, JSX                             |
+| Backend  | Python 3.12, FastAPI, Uvicorn                            |
+| Data     | PostgreSQL, SQLAlchemy 2.0, Psycopg 3, Alembic            |
+| Config   | Pydantic v2, Pydantic Settings, python-dotenv            |
+| Testing  | Pytest, HTTPX, FastAPI TestClient                        |
+| DevOps   | Git, GitHub                                              |
+
+## Project structure
+
+```
+FoodPilot AI/
+├── Backend/                  # FastAPI backend (single backend for everything)
+│   ├── app/
+│   │   ├── core/             # config, database, security
+│   │   ├── models/           # SQLAlchemy ORM models (future phases)
+│   │   ├── schemas/          # Pydantic schemas (future phases)
+│   │   ├── api/routes/       # HTTP routers (health implemented)
+│   │   ├── services/         # business logic (future phases)
+│   │   ├── agent/            # AI agent orchestration (future phases)
+│   │   ├── guardrails/       # agent safety guardrails (future phases)
+│   │   ├── seed/             # dataset seeding (future phases)
+│   │   └── simulator/        # order lifecycle simulator (future phases)
+│   ├── alembic/              # database migrations
+│   ├── tests/                # pytest suite
+│   ├── venv/                 # Python virtual environment (git-ignored)
+│   ├── requirements.txt
+│   ├── .env / .env.example
+│   └── pytest.ini
+├── Frontend/                 # React + Vite application
+│   ├── public/
+│   └── src/
+├── MCP_Server/               # standalone MCP server (future phases)
+│   ├── server.py
+│   ├── auth.py
+│   └── tools/
+├── Evals/                    # evaluation scripts and reports (future phases)
+│   ├── run_evals.py
+│   ├── metrics.py
+│   └── reports/
+├── dataset/                  # ORIGINAL Twiggy Genie dataset — READ ONLY
+│   ├── dishes.csv / dishes.json
+│   ├── restaurants.csv / restaurants.json
+│   ├── intents.json
+│   └── README.md
+├── README.md
+└── ARCHITECTURE.md
+```
+
+> **Dataset policy:** everything inside `dataset/` is the original assessment
+> data. It must never be modified, regenerated, or used for temporary files.
+
+## Backend installation
+
+Requires **Python 3.12**.
+
+```powershell
+cd Backend
+py -3.12 -m venv venv
+.\venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+```
+
+## Frontend installation
+
+Requires **Node.js 18+** and **npm**.
+
+```powershell
+cd Frontend
+npm install
+```
+
+## PostgreSQL configuration
+
+1. Create a PostgreSQL database (local install, or a managed provider such as
+   Supabase or Neon).
+2. Copy `Backend/.env.example` to `Backend/.env`.
+3. Set `DATABASE_URL` using the SQLAlchemy + Psycopg 3 format:
+
+   ```
+   DATABASE_URL=postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE
+   ```
+
+   For Supabase/Neon, use the connection string from your provider dashboard
+   (pooler URLs are supported).
+
+> Never commit `.env` or real credentials — both are git-ignored.
+
+## Environment variables
+
+See `Backend/.env.example`:
+
+| Variable        | Purpose                              |
+| --------------- | ------------------------------------ |
+| `APP_NAME`      | Application name                     |
+| `APP_ENV`       | Environment (development/production) |
+| `DEBUG`         | Debug mode                           |
+| `DATABASE_URL`  | PostgreSQL connection string         |
+| `JWT_SECRET`    | JWT signing secret (future auth)     |
+| `JWT_ALGORITHM` | JWT algorithm                        |
+| `FRONTEND_URL`  | Allowed CORS origin                  |
+
+## Running the backend
+
+```powershell
+cd Backend
+.\venv\Scripts\Activate.ps1
+uvicorn app.main:app --reload --port 8000
+```
+
+- API root: <http://localhost:8000/>
+- Health check: <http://localhost:8000/health>
+- DB health check: <http://localhost:8000/health/db>
+- **Swagger UI:** <http://localhost:8000/docs>
+- **ReDoc:** <http://localhost:8000/redoc>
+
+## Running the frontend
+
+```powershell
+cd Frontend
+npm run dev
+```
+
+The Vite dev server runs at <http://localhost:5173> and proxies `/api/*`
+requests to the FastAPI backend at `http://localhost:8000`.
+
+## Testing
+
+```powershell
+cd Backend
+.\venv\Scripts\Activate.ps1
+pytest
+```
+
+Tests use `fastapi.testclient` + HTTPX and mocked database checks — no real
+credentials required.
+
+## Database migrations (Alembic)
+
+With `DATABASE_URL` configured in `Backend/.env`:
+
+```powershell
+cd Backend
+.\venv\Scripts\Activate.ps1
+
+# Generate a migration after changing models
+alembic revision --autogenerate -m "description"
+
+# Apply migrations
+alembic upgrade head
+```
+
+## GitHub setup
+
+The repository lives at the `FoodPilot AI/` root (single repo — never create
+separate repos inside `Backend/` or `Frontend/`).
+
+```powershell
+cd "FoodPilot AI"
+git init
+git add .
+git commit -m "Initial FoodPilot AI foundation"
+git branch -M main
+git remote add origin https://github.com/<your-username>/FoodPilot-AI.git
+git push -u origin main
+```
+
+The GitHub repository must be **public** and named `FoodPilot-AI` (or a
+suitable lowercase equivalent).

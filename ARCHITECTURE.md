@@ -1,0 +1,99 @@
+# FoodPilot AI — Architecture
+
+## Overview
+
+FoodPilot AI is an AI-powered food ordering platform composed of four
+deployables that communicate over HTTP:
+
+- **Frontend** — React + Vite single-page application.
+- **Backend** — one modular FastAPI application that hosts everything:
+  auth, restaurant/menu/cart/order APIs, the AI agent, guardrails,
+  dataset seeding, and the order simulator.
+- **MCP Server** — a separate, standalone application that exposes
+  food-ordering tools to external AI assistants (e.g. via the
+  Model Context Protocol).
+- **Evals** — scripts that measure agent quality.
+
+There is intentionally **no separate AI backend**: the AI agent lives inside
+`Backend/app/agent/` and uses the same MCP tools that external assistants use.
+
+## Frontend architecture
+
+- React 18+ with JSX (JavaScript only — no TypeScript).
+- Vite for dev server and builds; `@vitejs/plugin-react` for JSX transform.
+- `vite.config.js` proxies `/api/*` → `http://localhost:8000` so the frontend
+  can call the backend without CORS issues during development.
+- Phase 1 ships only the scaffold; food-ordering UI arrives in later phases.
+
+## Backend modular architecture
+
+```
+Backend/app/
+├── main.py          # FastAPI app factory, CORS, error handlers, routers
+├── core/
+│   ├── config.py    # Pydantic Settings (env-driven configuration)
+│   └── database.py  # SQLAlchemy engine, session factory, get_db dependency
+├── models/          # SQLAlchemy ORM models (Phase 2+)
+├── schemas/         # Pydantic request/response schemas (Phase 2+)
+├── api/routes/      # HTTP routers — health.py implemented in Phase 1
+├── services/        # business logic layer (Phase 2+)
+├── agent/           # AI agent orchestration (Phase 3+)
+├── guardrails/      # input/output safety checks (Phase 3+)
+├── seed/            # dataset → database seeding (Phase 2+)
+└── simulator/       # order lifecycle simulation (Phase 4+)
+```
+
+Design rules:
+
+- `api/routes/` stays thin — validation and HTTP concerns only.
+- `services/` holds business logic; routes call services.
+- `agent/` orchestrates the conversational ordering flow and calls the same
+  tool layer exposed by the MCP server.
+- `core/` contains cross-cutting infrastructure (config, DB, security).
+
+## AI agent and MCP server communication
+
+- The **AI agent** (`Backend/app/agent/`) will plan conversational turns,
+  call tools, and enforce guardrails.
+- The **MCP Server** (`MCP_Server/`) is a separate process exposing tools
+  such as `search_restaurants`, `get_menu`, `add_to_cart`, `place_order`.
+- Both the agent and external MCP clients call the **same tool
+  implementations**, guaranteeing consistent behavior. The backend may host
+  the canonical tool functions while the MCP server wraps them as MCP tools.
+
+## PostgreSQL integration
+
+- PostgreSQL is the single source of truth for users, restaurants, menus,
+  carts, and orders.
+- SQLAlchemy 2.0 provides the ORM; Psycopg 3 is the DBAPI driver
+  (`postgresql+psycopg://` URLs).
+- Alembic manages schema migrations (`alembic/` inside `Backend/`).
+- Connection pooling (`pool_size=5`, `max_overflow=10`) plus
+  `pool_pre_ping` for resilient connections.
+- Works with local PostgreSQL and managed providers (Supabase, Neon) via a
+  single `DATABASE_URL` environment variable — credentials are never
+  hardcoded.
+
+## Evals architecture
+
+`Evals/` contains evaluation scripts (`run_evals.py`, `metrics.py`) and a
+`reports/` output directory. Evaluations exercise the agent end-to-end
+(typically against the MCP tools or the backend API) and produce scored
+reports used to iterate on prompts, guardrails, and tool design.
+
+## Dataset usage policy
+
+`dataset/` (originally `twiggy_genie_v1/`) contains the read-only Twiggy
+Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
+
+- Files must never be modified, reformatted, or deleted.
+- The dataset is consumed read-only by the seeding process in a later phase.
+- No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 1 scope
+
+Phase 1 delivers only the foundation: project structure, Python environment,
+FastAPI skeleton with health endpoints, database configuration, Alembic
+setup, frontend scaffold verification, tests, docs, and Git/GitHub prep.
+Business features (auth, restaurants, cart, orders, agent, MCP tools,
+guardrails, seeding, simulation, evals) are implemented in later phases.
