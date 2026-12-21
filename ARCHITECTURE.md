@@ -34,9 +34,10 @@ Backend/app/
 │   ├── config.py    # Pydantic Settings (env-driven configuration)
 │   └── database.py  # SQLAlchemy engine, session factory, get_db dependency
 ├── models/          # ORM models — all tables in the `foodpilot` PG schema
-├── schemas/         # Pydantic request/response schemas (Phase 3+)
-├── api/routes/      # HTTP routers — health.py implemented
-├── services/        # business logic layer (Phase 3+)
+├── schemas/         # Pydantic request/response schemas (auth, profile, eval)
+├── api/routes/      # HTTP routers — health, auth, profile, eval_token
+├── api/deps.py      # get_current_user JWT Bearer dependency
+├── services/        # business logic — user_service (register/login/eval)
 ├── agent/           # AI agent orchestration (Phase 3+)
 ├── guardrails/      # input/output safety checks (Phase 3+)
 ├── seed/            # dataset import — app.seed.dataset_import (idempotent)
@@ -96,6 +97,17 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 3 scope (completed)
+
+Authentication and user management: bcrypt password hashing, JWT access
+tokens (HS256, `JWT_SECRET`, `JWT_EXPIRE_MINUTES`), `get_current_user` Bearer
+dependency, `POST /api/v1/auth/register`, `POST /api/v1/auth/login`,
+`GET /api/v1/auth/me`, `GET`/`PUT /api/v1/profile` (diet/allergens/city/
+budget), and `POST /api/eval/token` — the Twiggy Genie assessment contract
+that provisions a fresh eval user per call and returns `{"token": "<JWT>"}`.
+`user_profiles` gained `diet`, `allergens` (JSONB), and `budget` columns via
+migration `780725012f67`.
 
 ## Phase 2 scope (completed)
 

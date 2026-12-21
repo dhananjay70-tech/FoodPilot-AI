@@ -1,5 +1,7 @@
 import uuid
-from sqlalchemy import Boolean, ForeignKey, String
+from decimal import Decimal
+
+from sqlalchemy import Boolean, ForeignKey, Numeric, String
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -37,6 +39,9 @@ class UserProfile(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     phone: Mapped[str | None] = mapped_column(String(20))
     address: Mapped[str | None] = mapped_column(String(500))
     city: Mapped[str | None] = mapped_column(String(100))
+    diet: Mapped[str | None] = mapped_column(String(20))
+    allergens: Mapped[list | None] = mapped_column(JSONB)
+    budget: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     dietary_preferences: Mapped[dict | list | None] = mapped_column(JSONB)
 
     user: Mapped["User"] = relationship(back_populates="profile")

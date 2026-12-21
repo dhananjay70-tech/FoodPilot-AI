@@ -79,6 +79,7 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         version_table_schema=TARGET_SCHEMA,
+        include_schemas=True,
         include_object=include_object,
     )
 
@@ -104,6 +105,7 @@ def run_migrations_online() -> None:
             connection=connection,
             target_metadata=target_metadata,
             version_table_schema=TARGET_SCHEMA,
+            include_schemas=True,
             include_object=include_object,
         )
 

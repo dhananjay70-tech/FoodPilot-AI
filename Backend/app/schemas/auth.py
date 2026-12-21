@@ -1,0 +1,90 @@
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+DIET_VALUES = ("veg", "jain", "eggetarian", "nonveg")
+Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
+
+PASSWORD_MIN_LENGTH = 8
+
+
+class RegisterRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    email: EmailStr
+    password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=128)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("name must not be blank")
+        return v
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+
+
+class ProfileInfo(BaseModel):
+    full_name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    city: str | None = None
+    diet: str | None = None
+    allergens: list[str] | None = None
+    budget: Decimal | None = None
+    dietary_preferences: dict | list | None = None
+
+
+class UserResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    is_active: bool
+    created_at: datetime
+    profile: ProfileInfo | None = None
+
+    model_config = {"from_attributes": True}
+
+
+class ProfileResponse(BaseModel):
+    user_id: uuid.UUID
+    full_name: str | None = None
+    phone: str | None = None
+    address: str | None = None
+    city: str | None = None
+    diet: str | None = None
+    allergens: list[str] | None = None
+    budget: Decimal | None = None
+    dietary_preferences: dict | list | None = None
+    created_at: datetime
+    updated_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class ProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=120)
+    phone: str | None = Field(default=None, max_length=20)
+    address: str | None = Field(default=None, max_length=500)
+    city: str | None = Field(default=None, max_length=100)
+    diet: Diet | None = None
+    allergens: list[str] | None = None
+    budget: Decimal | None = Field(default=None, gt=0)
+
+    @field_validator("allergens")
+    @classmethod
+    def allergens_must_be_strings(cls, v: list[str] | None) -> list[str] | None:
+        if v is not None and any(not isinstance(a, str) or not a.strip() for a in v):
+            raise ValueError("allergens must be non-empty strings")
+        return v

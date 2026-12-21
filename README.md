@@ -115,10 +115,11 @@ See `Backend/.env.example`:
 | `APP_NAME`      | Application name                     |
 | `APP_ENV`       | Environment (development/production) |
 | `DEBUG`         | Debug mode                           |
-| `DATABASE_URL`  | PostgreSQL connection string         |
-| `JWT_SECRET`    | JWT signing secret (future auth)     |
-| `JWT_ALGORITHM` | JWT algorithm                        |
-| `FRONTEND_URL`  | Allowed CORS origin                  |
+| `DATABASE_URL`      | PostgreSQL connection string         |
+| `JWT_SECRET`        | JWT signing secret (auth tokens)     |
+| `JWT_ALGORITHM`     | JWT algorithm                        |
+| `JWT_EXPIRE_MINUTES`| Access-token lifetime (default 60)   |
+| `FRONTEND_URL`      | Allowed CORS origin                  |
 
 ## Running the backend
 
@@ -152,8 +153,9 @@ cd Backend
 pytest
 ```
 
-Tests use `fastapi.testclient` + HTTPX and mocked database checks — no real
-credentials required.
+Tests use `fastapi.testclient` + HTTPX. Security/schema tests are fully
+offline; API tests run against the configured database and only create and
+remove their own fixture rows — no real credentials required.
 
 ## Database
 
