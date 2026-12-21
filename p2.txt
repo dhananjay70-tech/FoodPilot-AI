@@ -1,0 +1,63 @@
+# FoodPilot AI — Connect and Verify Supabase PostgreSQL
+
+Act as a Senior Python Backend Engineer.
+
+My Supabase PostgreSQL credentials are already configured in:
+
+Backend/.env
+
+The project uses:
+- Python 3.12
+- FastAPI
+- SQLAlchemy 2.0
+- Psycopg 3
+- Supabase PostgreSQL
+- Session Pooler
+
+Your task is to establish and verify the actual database connection.
+
+## Instructions
+
+1. Inspect the existing Backend/app/core/config.py.
+2. Inspect Backend/app/core/database.py.
+3. Inspect Backend/.env without displaying or logging any secret values.
+4. Verify that DATABASE_URL is loaded correctly through the existing Pydantic Settings configuration.
+5. Verify the connection URL uses:
+   postgresql+psycopg://
+6. Check that the Session Pooler host, username, port and database are configured correctly.
+7. Check SSL configuration. Require SSL for Supabase connections.
+8. Check Psycopg 3 installation inside Backend/venv.
+9. Diagnose the Windows ARM64 libpq compatibility issue if present.
+10. Do not install psycopg2.
+11. Do not modify the global Python installation.
+12. Reuse the existing SQLAlchemy engine and verify_connection() function.
+13. Execute a real database connectivity test using SELECT 1.
+14. Run the existing FastAPI database health endpoint.
+15. Verify the connection using:
+    GET /health/db
+
+## Important restrictions
+
+- Never print the DATABASE_URL.
+- Never expose database passwords.
+- Never overwrite Backend/.env.
+- Never create a second database engine.
+- Never create tables or migrations yet.
+- Do not modify the dataset folder.
+- Do not modify unrelated project files.
+- Do not report success unless a real SQL query succeeds.
+
+If the connection fails, identify the exact cause and provide a safe fix.
+
+## Expected verification
+
+A successful connection should confirm:
+
+- SQLAlchemy engine initialized.
+- Psycopg 3 driver working.
+- Supabase PostgreSQL reachable.
+- SSL connection successful.
+- SELECT 1 executed successfully.
+- FastAPI database health endpoint returns HTTP 200.
+
+At the end, provide a concise connection verification report and list any remaining issues.
