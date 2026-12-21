@@ -35,9 +35,11 @@ Backend/app/
 │   └── database.py  # SQLAlchemy engine, session factory, get_db dependency
 ├── models/          # ORM models — all tables in the `foodpilot` PG schema
 ├── schemas/         # Pydantic request/response schemas (auth, profile, eval)
-├── api/routes/      # HTTP routers — health, auth, profile, eval_token
-├── api/deps.py      # get_current_user JWT Bearer dependency
-├── services/        # business logic — user_service (register/login/eval)
+├── api/routes/      # HTTP routers — health, auth, profile, eval_token,
+│                    #   restaurants, dishes, cart, orders
+├── api/deps.py      # get_current_user + get_optional_user JWT dependencies
+├── services/        # business logic — user, restaurant, dish, cart,
+│                    #   order, eta services (reusable by future MCP tools)
 ├── agent/           # AI agent orchestration (Phase 3+)
 ├── guardrails/      # input/output safety checks (Phase 3+)
 ├── seed/            # dataset import — app.seed.dataset_import (idempotent)
@@ -97,6 +99,19 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 4 scope (completed)
+
+Commerce APIs: restaurant/dish discovery (search, filters, sorting,
+pagination; UUID **or** dataset `source_id` path params), ETA estimation
+(`eta_service`: Haversine + configurable speed/buffer, approximate fallback),
+cart management (multi-restaurant carts, per-restaurant subtotals, flat
+`DELIVERY_FEE`, server-side pricing, closed-restaurant rejection), and
+checkout/order management (single-transaction order creation with
+`dish_name`/`unit_price` snapshots, cart cleared atomically, own-orders-only
+access). `order_items.dish_name` added via migration `1486e4372c75`.
+Services (`restaurant/dish/cart/order/eta_service`) are HTTP-free so future
+MCP tools reuse them directly.
 
 ## Phase 3 scope (completed)
 

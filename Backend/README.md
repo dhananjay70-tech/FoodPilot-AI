@@ -37,6 +37,10 @@ copy .env.example .env
 | `JWT_ALGORITHM`       | JWT algorithm (default `HS256`)                         |
 | `JWT_EXPIRE_MINUTES`  | Access-token lifetime in minutes (default `60`)         |
 | `FRONTEND_URL`        | Allowed CORS origin (`http://localhost:5173`)           |
+| `DELIVERY_FEE`        | Flat delivery fee added to cart/order totals (default `40.0`) |
+| `ETA_AVG_SPEED_KMH`   | Assumed average delivery speed for ETA (default `20.0`) |
+| `ETA_BUFFER_MINUTES`  | Handling buffer added to every ETA (default `10`)       |
+| `ETA_FALLBACK_TRAVEL_MINUTES` | Travel-time fallback when customer coords are unknown (default `20`) |
 
 `.env` is git-ignored — never commit credentials.
 
@@ -108,6 +112,64 @@ pytest
 database; its fixtures create rows and delete **only those rows** at teardown
 — no existing data is touched. No real credentials are needed by tests.
 
+## Commerce APIs (Phase 4)
+
+All commerce logic lives in `app/services/` (`restaurant_service`,
+`dish_service`, `cart_service`, `order_service`, `eta_service`) so routes stay
+thin and future MCP tools can reuse the same functions.
+
+### Discovery (public)
+
+| Endpoint | Notes |
+| --- | --- |
+| `GET /api/v1/restaurants` | `q` (name/city/cuisine), `city`, `cuisine`, `veg_only`, `price_band` (1–4), `min_rating`, `is_open`, `sort` (name, rating, price_band, city + `_desc` variants), `limit`/`offset` → `{items,total,limit,offset}` |
+| `GET /api/v1/restaurants/{id}` | UUID **or** `source_id` (`R001`); includes `dish_count` |
+| `GET /api/v1/restaurants/{id}/dishes` | Menu with dish filters + pagination |
+| `GET /api/v1/restaurants/{id}/eta` | ETA estimate; optional `lat`/`lng` customer coords |
+| `GET /api/v1/dishes` | `q`, `restaurant_id` (UUID or `R001`), `veg_type`, `jain_only`, `min_spice`/`max_spice`, `min_price`/`max_price`, `open_only`, `sort`, pagination. Optional `diet` param; without it the caller's profile diet is applied when a valid token is sent |
+| `GET /api/v1/dishes/{id}` | UUID or `source_id` (`D0001`) |
+
+### Cart (Bearer auth, user-scoped)
+
+| Endpoint | Notes |
+| --- | --- |
+| `GET /api/v1/cart` | Items with dish+restaurant info, per-restaurant subtotals, `items_subtotal`, `delivery_fee`, `grand_total` |
+| `POST /api/v1/cart/items` | `{dish_id, quantity}` — `dish_id` accepts UUID or `D0001`; existing dish increments qty; closed restaurants → 409 |
+| `PUT /api/v1/cart/items/{item_id}` | `{quantity}` positive int |
+| `DELETE /api/v1/cart/items/{item_id}` | Remove one item |
+| `DELETE /api/v1/cart` | Clear cart |
+| `GET /api/v1/cart/eta` | Worst-case ETA across cart restaurants; optional `lat`/`lng` |
+
+Multi-restaurant carts are allowed; subtotals are grouped per restaurant.
+Prices are always computed server-side from `dishes.price`.
+
+### Orders (Bearer auth, user-scoped)
+
+| Endpoint | Notes |
+| --- | --- |
+| `POST /api/v1/orders` | Checkout: single transaction — locks cart, re-validates dishes/restaurants, re-prices, snapshots `dish_name`+`unit_price`, creates order (`status="placed"`), clears cart. Empty cart → 409; closed restaurant → 409 with rollback |
+| `GET /api/v1/orders` | Own orders, newest first, `limit`/`offset` |
+| `GET /api/v1/orders/{id}` | Own order detail; 404 for missing/foreign orders |
+
+### ETA method
+
+`eta_service.py`: with customer `lat`/`lng`, distance = Haversine, travel =
+distance ÷ `ETA_AVG_SPEED_KMH`, prep = max `prep_minutes` of relevant dishes,
+plus `ETA_BUFFER_MINUTES`. Without coordinates, travel falls back to
+`ETA_FALLBACK_TRAVEL_MINUTES` and `approximate: true`. ETAs are estimates,
+never guarantees.
+
+### Example
+
+```powershell
+# Add dish (source_id works) and check out
+curl -X POST http://localhost:8000/api/v1/cart/items -H "Authorization: Bearer $TOKEN" `
+  -H "Content-Type: application/json" -d '{"dish_id":"D0001","quantity":2}'
+curl -X POST http://localhost:8000/api/v1/orders -H "Authorization: Bearer $TOKEN"
+# -> {"id":"...","status":"placed","items_subtotal":"686.00",
+#     "delivery_fee":"40.00","total_amount":"726.00",...}
+```
+
 ## Database schema (`foodpilot`)
 
 All tables live in the PostgreSQL `foodpilot` schema (Alembic's
@@ -123,7 +185,7 @@ keep their original ids in a unique `source_id` column (`R001`, `D0001`, ...).
 | `carts`          | One active cart per user                       | unique `user_id` |
 | `cart_items`     | Cart lines                                     | unique (`cart_id`,`dish_id`), `quantity`>0 |
 | `orders`         | Orders (`placed`→`confirmed`→`preparing`→`out_for_delivery`→`delivered`/`cancelled`) | status check |
-| `order_items`    | Order lines with `unit_price` snapshot         | unique (`order_id`,`dish_id`) |
+| `order_items`    | Order lines: `dish_name`+`unit_price` snapshots, `quantity`, `line_total` computed | unique (`order_id`,`dish_id`) |
 
 Relationships: `User`→`UserProfile`/`Cart` (1:1), `User`→`Order` (1:N),
 `Restaurant`→`Dish` (1:N), `Cart`→`CartItem` (1:N), `Order`→`OrderItem` (1:N),
@@ -157,7 +219,7 @@ Expected result: 120 restaurants, 3,000 dishes (25 dishes per restaurant).
 ## Verification
 
 ```powershell
-pytest                                        # 122 tests
+pytest                                        # 211 tests
 python -m app.seed.dataset_import             # idempotent re-run -> 0 inserted
 ```
 

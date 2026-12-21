@@ -48,6 +48,7 @@ class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     dish_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey(f"{FOOTPILOT_SCHEMA}.dishes.id"), index=True, nullable=False
     )
+    dish_name: Mapped[str] = mapped_column(String(200), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
 

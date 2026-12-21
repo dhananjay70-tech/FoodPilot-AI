@@ -8,7 +8,16 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api.routes import auth, eval_token, health, profile
+from app.api.routes import (
+    auth,
+    cart,
+    dishes,
+    eval_token,
+    health,
+    orders,
+    profile,
+    restaurants,
+)
 from app.core import database
 from app.core.config import settings
 from app.core.database import DatabaseUnavailableError
@@ -53,6 +62,10 @@ def create_app() -> FastAPI:
     app.include_router(auth.router)
     app.include_router(profile.router)
     app.include_router(eval_token.router)
+    app.include_router(restaurants.router)
+    app.include_router(dishes.router)
+    app.include_router(cart.router)
+    app.include_router(orders.router)
 
     @app.get("/", tags=["root"])
     def root() -> dict[str, str]:

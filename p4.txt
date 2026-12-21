@@ -1,0 +1,764 @@
+# FoodPilot AI — Phase 4: Commerce APIs
+
+## 1. Project Overview
+
+You are working on FoodPilot AI, an AI-powered food ordering platform built for the Twiggy Genie assessment.
+
+The objective of this phase is to implement the complete commerce backend that allows authenticated users and future AI agents to discover restaurants, explore menus, calculate delivery estimates, manage carts and place food orders.
+
+This phase is focused on backend business logic and REST APIs.
+
+Do not implement the AI agent or MCP server in this phase.
+
+The commerce APIs must be designed so that future MCP tools and AI agents can safely reuse the same business logic.
+
+---
+
+# 2. Existing Project Context
+
+Phase 1, Phase 2 and Phase 3 have been completed.
+
+### Technology stack
+
+- Python 3.12
+- FastAPI
+- SQLAlchemy 2
+- PostgreSQL (Supabase)
+- Psycopg 3
+- Alembic
+- Pydantic
+- JWT authentication
+- React + Vite frontend
+
+### Database
+
+PostgreSQL schema: `foodpilot`
+
+Existing tables:
+
+1. users
+2. user_profiles
+3. restaurants
+4. dishes
+5. carts
+6. cart_items
+7. orders
+8. order_items
+
+### Existing dataset
+
+- 120 restaurants
+- 3,000 dishes
+- Original dataset files are read-only.
+
+### Phase 3 authentication
+
+Existing endpoints:
+
+- POST `/api/v1/auth/register`
+- POST `/api/v1/auth/login`
+- GET `/api/v1/auth/me`
+- GET `/api/v1/profile`
+- PUT `/api/v1/profile`
+- POST `/api/eval/token`
+
+Authentication uses JWT with the existing `get_current_user` dependency.
+
+### Existing verification
+
+- Database connection successfully verified.
+- Alembic migrations applied.
+- Evaluation-token contract verified.
+- 122/122 automated tests passed.
+- All changes committed locally.
+
+Preserve all existing working functionality.
+
+---
+
+# 3. First Task — Complete Project Inspection
+
+Before coding, inspect the complete existing project.
+
+Pay special attention to:
+
+- `Backend/app/models/`
+- `Backend/app/schemas/`
+- `Backend/app/api/routes/`
+- `Backend/app/services/`
+- `Backend/app/core/`
+- `Backend/app/api/deps.py`
+- `Backend/alembic/`
+- `Backend/tests/`
+- `Backend/app/seed/`
+- `ARCHITECTURE.md`
+- Root README
+- Backend README
+
+Inspect the actual Restaurant, Dish, Cart, CartItem, Order and OrderItem models.
+
+Understand:
+
+- Existing database columns.
+- Existing foreign keys.
+- Existing SQLAlchemy relationships.
+- Existing constraints and indexes.
+- Existing authentication dependencies.
+- Existing API conventions.
+- Existing dataset fields and their meanings.
+
+Also inspect the original Twiggy Genie problem statement if available.
+
+Identify any mandatory commerce requirements, expected API contracts, constraints and evaluation rules from the assessment.
+
+Do not invent assessment-specific requirements.
+
+Do not duplicate existing models or database tables.
+
+First present an implementation plan and identify any required schema changes.
+
+---
+
+# 4. Restaurant Discovery APIs
+
+Implement restaurant discovery functionality.
+
+### Required endpoints
+
+GET `/api/v1/restaurants`
+
+GET `/api/v1/restaurants/{restaurant_id}`
+
+GET `/api/v1/restaurants/{restaurant_id}/dishes`
+
+### Search functionality
+
+Users should be able to search restaurants by:
+
+- Restaurant name.
+- Restaurant location or city, if supported by the existing dataset.
+- Available cuisine/category fields, if present.
+
+### Filters
+
+Support appropriate filters based on actual available restaurant fields:
+
+- City or location.
+- Cuisine.
+- Vegetarian availability.
+- Price range or price band.
+- Rating, if available.
+- Restaurant availability, if supported by the data.
+
+Do not create filters for fields that do not exist.
+
+### Sorting
+
+Support:
+
+- Restaurant name.
+- Rating, when available.
+- Price.
+- Relevance to search query, if implemented.
+
+### Pagination
+
+Implement:
+
+- `limit`
+- `offset`
+
+Requirements:
+
+1. Validate pagination values.
+2. Return consistent response structures.
+3. Avoid loading all 120 restaurants unnecessarily.
+4. Use SQLAlchemy queries efficiently.
+5. Prevent duplicate results caused by joins.
+6. Return useful metadata such as total count and pagination information.
+
+Restaurant detail responses should contain useful information without exposing internal database fields.
+
+---
+
+# 5. Menu and Dish APIs
+
+Implement menu discovery and dish filtering.
+
+### Required endpoints
+
+GET `/api/v1/dishes`
+
+GET `/api/v1/dishes/{dish_id}`
+
+GET `/api/v1/restaurants/{restaurant_id}/dishes`
+
+### Dish filters
+
+Support:
+
+- Vegetarian / egg / non-vegetarian type.
+- Spice level.
+- Price band.
+- Restaurant ID.
+- Dish name search.
+- Price range, if supported by actual data.
+
+### Dietary preferences
+
+Use the authenticated user's profile where appropriate.
+
+Support:
+
+- veg
+- jain
+- eggetarian
+- nonveg
+
+Important:
+
+- A Jain preference must not automatically be treated as equivalent to ordinary vegetarian.
+- Do not assume a dish is Jain-compatible unless the dataset or a validated rule supports it.
+- Respect the user's dietary preference when providing personalized filtering.
+- Never claim allergy safety based on incomplete ingredient data.
+
+### Dish responses
+
+Return relevant fields such as:
+
+- Dish ID.
+- Dish name.
+- Restaurant ID.
+- Price.
+- Veg type.
+- Spice level.
+- Price band.
+- Availability, if supported.
+
+Use the actual model and dataset field names.
+
+---
+
+# 6. ETA and Delivery Estimation Service
+
+Create a reusable ETA service.
+
+Suggested location:
+
+`Backend/app/services/eta_service.py`
+
+### Purpose
+
+Estimate the delivery time for a restaurant or a cart.
+
+### Requirements
+
+First inspect the dataset for:
+
+- Restaurant coordinates.
+- User/customer location fields.
+- Delivery-related fields.
+- Any existing distance or ETA information.
+
+Use actual available information.
+
+If restaurant coordinates and customer coordinates exist:
+
+1. Calculate approximate geographical distance using the Haversine formula.
+2. Estimate preparation time.
+3. Estimate travel time using a configurable average delivery speed.
+4. Add a configurable handling buffer.
+5. Return an estimated delivery time.
+
+If coordinates are unavailable:
+
+- Do not fabricate precise distances.
+- Use a clearly documented fallback estimate.
+- Mark the ETA as approximate.
+- Make assumptions configurable.
+
+### Suggested endpoint
+
+GET `/api/v1/restaurants/{restaurant_id}/eta`
+
+If appropriate, also support:
+
+GET `/api/v1/cart/eta`
+
+### Response
+
+Return:
+
+- Restaurant ID.
+- Estimated preparation time.
+- Estimated travel time, when calculable.
+- Total estimated delivery time.
+- Distance, only when calculable.
+- Whether the estimate is approximate.
+
+ETA must be described as an estimate, not a guaranteed delivery time.
+
+Keep ETA calculation isolated from route handlers so future agent tools can reuse it.
+
+---
+
+# 7. Cart Management APIs
+
+Implement complete cart functionality.
+
+### Required endpoints
+
+GET `/api/v1/cart`
+
+POST `/api/v1/cart/items`
+
+PUT `/api/v1/cart/items/{item_id}`
+
+DELETE `/api/v1/cart/items/{item_id}`
+
+DELETE `/api/v1/cart`
+
+### Add item request
+
+Support:
+
+- Dish ID.
+- Quantity.
+
+### Update item request
+
+Support:
+
+- Updated quantity.
+
+### Cart response
+
+Return:
+
+- Cart ID.
+- Items.
+- Dish information.
+- Restaurant information.
+- Unit price.
+- Quantity.
+- Item subtotal.
+- Cart subtotal.
+- Any applicable delivery fee.
+- Grand total, if applicable.
+
+### Business rules
+
+1. Every cart must belong to the authenticated user.
+2. A user must never access another user's cart.
+3. Validate that the dish exists.
+4. Validate that the restaurant exists.
+5. Validate quantity as a positive integer.
+6. Prevent invalid quantities.
+7. Calculate all prices on the backend.
+8. Never trust prices supplied by the frontend.
+9. Use database transactions where required.
+10. Handle concurrent updates safely where appropriate.
+
+### Multiple restaurant policy
+
+Inspect the original Twiggy Genie assessment for its cart rules.
+
+If the assessment requires a single-restaurant cart:
+
+- Prevent adding dishes from a different restaurant.
+- Return a clear and actionable error.
+
+If multiple restaurants are allowed:
+
+- Preserve correct restaurant grouping and subtotal calculations.
+
+Do not invent a policy that conflicts with the assessment.
+
+### Cart behavior
+
+- Adding an existing dish should follow a clearly defined quantity update rule.
+- Updating quantity to zero should either reject the request or use the documented removal endpoint.
+- Removing an item should recalculate totals.
+- Clearing a cart must only clear the authenticated user's cart.
+
+---
+
+# 8. Checkout and Order Management
+
+Implement order creation and order retrieval.
+
+### Required endpoints
+
+POST `/api/v1/orders`
+
+GET `/api/v1/orders`
+
+GET `/api/v1/orders/{order_id}`
+
+### Checkout flow
+
+When the user places an order:
+
+1. Authenticate the user.
+2. Retrieve the user's active cart.
+3. Verify that the cart contains items.
+4. Load the current dish records from PostgreSQL.
+5. Verify dish availability if the model supports it.
+6. Recalculate all prices on the backend.
+7. Validate quantities and restaurant rules.
+8. Calculate item subtotals.
+9. Calculate order totals.
+10. Create an order record.
+11. Create order item records.
+12. Save item price snapshots.
+13. Assign the initial order status.
+14. Commit the transaction.
+15. Clear the cart only after successful order creation.
+
+Use a single database transaction for the order creation process.
+
+If any step fails, roll back the entire transaction.
+
+### Order data
+
+Persist the information required to preserve historical order details.
+
+Order items should contain appropriate snapshots of:
+
+- Dish ID.
+- Dish name at purchase time, if supported by the model.
+- Unit price at purchase time.
+- Quantity.
+- Item subtotal.
+
+Do not depend exclusively on current dish prices when displaying historical orders.
+
+### Order status
+
+Inspect existing models and the assessment specification before defining statuses.
+
+Use a controlled set of statuses appropriate for the platform, such as:
+
+- pending
+- confirmed
+- preparing
+- out_for_delivery
+- delivered
+- cancelled
+
+Do not implement unsupported delivery or payment workflows.
+
+### Order retrieval
+
+Users must only see their own orders.
+
+Order details should include:
+
+- Order ID.
+- Items.
+- Restaurant information.
+- Price breakdown.
+- Total.
+- Status.
+- Creation timestamp.
+
+Return HTTP 404 when an order does not exist or does not belong to the authenticated user, according to the existing security convention.
+
+### Important
+
+Do not integrate real payment gateways in this phase unless the original assessment explicitly requires them.
+
+Do not mark an order as paid without an actual payment flow.
+
+---
+
+# 9. Commerce Business Logic Architecture
+
+Keep route handlers thin.
+
+Use the existing project architecture.
+
+Suggested service modules:
+
+- `restaurant_service.py`
+- `dish_service.py`
+- `cart_service.py`
+- `order_service.py`
+- `eta_service.py`
+
+Each service should:
+
+- Contain reusable business logic.
+- Use the existing SQLAlchemy session dependency.
+- Handle appropriate database errors.
+- Avoid duplicating business rules across routes.
+- Be reusable by future MCP tools.
+
+Use Pydantic request and response schemas.
+
+Use dependency injection for authentication and database sessions.
+
+Do not put all business logic inside `main.py` or route files.
+
+---
+
+# 10. Database and Migration Requirements
+
+Inspect existing models and migrations first.
+
+Only create a new Alembic migration if actual schema changes are necessary.
+
+Potential changes may include:
+
+- Order item price snapshots.
+- Order status fields.
+- Cart constraints.
+- Indexes.
+- Availability fields, only if required and supported.
+
+Requirements:
+
+1. Explain why each schema change is necessary.
+2. Update SQLAlchemy models.
+3. Generate the Alembic migration.
+4. Review the generated migration.
+5. Ensure the migration only modifies the `foodpilot` schema.
+6. Preserve the existing Alembic schema isolation filter.
+7. Do not drop unrelated tables.
+8. Do not modify the original dataset.
+
+Wait for approval before executing any potentially destructive migration.
+
+Do not introduce unnecessary schema changes.
+
+---
+
+# 11. Security Requirements
+
+- All user-specific cart and order endpoints must require authentication.
+- Use the existing `get_current_user` dependency.
+- Never trust a user ID provided by the client for ownership checks.
+- Validate all incoming data.
+- Do not expose database errors or internal SQL.
+- Do not expose passwords, JWT secrets or database credentials.
+- Prevent insecure direct object reference vulnerabilities.
+- Ensure one user cannot access another user's cart, profile or order.
+- Use backend-calculated prices.
+- Prevent duplicate checkout requests from creating duplicate orders where practical.
+- Use appropriate transaction and concurrency controls.
+
+---
+
+# 12. Testing Requirements
+
+Add comprehensive automated tests.
+
+### Restaurant tests
+
+- List restaurants.
+- Restaurant detail.
+- Search by name.
+- Filters.
+- Sorting.
+- Pagination.
+- Invalid restaurant ID.
+
+### Dish tests
+
+- List dishes.
+- Dish detail.
+- Restaurant menu.
+- Dietary filters.
+- Spice filters.
+- Price filters.
+- Invalid filters.
+
+### ETA tests
+
+- Valid coordinate-based ETA.
+- Missing coordinates fallback.
+- Invalid restaurant.
+- Approximate ETA indicator.
+- Configurable parameters.
+
+### Cart tests
+
+- Get empty cart.
+- Add dish.
+- Add duplicate dish.
+- Update quantity.
+- Remove item.
+- Clear cart.
+- Invalid dish.
+- Invalid quantity.
+- Cross-user access denied.
+- Mixed restaurant behavior.
+
+### Order tests
+
+- Successful checkout.
+- Empty cart rejection.
+- Correct price calculation.
+- Price snapshot verification.
+- Cart clearing after successful checkout.
+- Transaction rollback on failure.
+- Order history.
+- Order detail.
+- Cross-user order access denied.
+- Duplicate checkout protection.
+
+### Regression tests
+
+All previous Phase 1, Phase 2 and Phase 3 tests must continue passing.
+
+The current baseline is 122/122 passing.
+
+Use isolated test data and fixtures.
+
+Never delete real development or production records to run tests.
+
+---
+
+# 13. API Documentation
+
+Ensure all commerce APIs appear correctly in FastAPI Swagger documentation.
+
+Swagger:
+
+`/docs`
+
+For each endpoint document:
+
+- Purpose.
+- Authentication requirements.
+- Request schema.
+- Response schema.
+- Query parameters.
+- Validation errors.
+- HTTP status codes.
+
+Update:
+
+- Root README.
+- Backend README.
+- ARCHITECTURE.md.
+
+Include sample API requests and responses.
+
+---
+
+# 14. Future MCP Compatibility
+
+FoodPilot AI will later expose commerce operations through MCP tools.
+
+Therefore:
+
+- Keep services independent from HTTP route handlers.
+- Use clear function names and structured inputs/outputs.
+- Ensure business logic is reusable without a FastAPI request object.
+- Keep validation consistent.
+- Make cart and order operations safe for programmatic execution.
+- Do not implement MCP itself in this phase.
+
+Future MCP tools should be able to reuse the same restaurant, dish, ETA, cart and order services.
+
+---
+
+# 15. Strict Project Rules
+
+- Use Python only for backend implementation.
+- Use JavaScript, not TypeScript.
+- Do not use Docker.
+- Do not use Prisma.
+- Do not replace SQLAlchemy 2.
+- Do not replace Psycopg 3.
+- Do not change the working Windows ARM64 libpq setup.
+- Do not modify global Python.
+- Do not modify the original dataset.
+- Do not modify unrelated Supabase schemas.
+- Do not expose credentials.
+- Do not introduce unnecessary dependencies.
+- Do not rewrite working authentication code unnecessarily.
+- Do not modify the frontend unless explicitly required.
+- Do not push to GitHub without explicit approval.
+
+---
+
+# 16. Execution Workflow
+
+Work in the following stages.
+
+### Stage 1 — Inspection
+
+Inspect existing models, APIs, services, database schema and assessment requirements.
+
+Present findings and implementation plan.
+
+### Stage 2 — API Design
+
+Present:
+
+- Endpoint list.
+- Request and response structures.
+- Authentication requirements.
+- Business rules.
+- Database changes, if any.
+
+Wait for approval.
+
+### Stage 3 — Restaurant and Dish APIs
+
+Implement search, filtering, sorting, pagination and menu discovery.
+
+Test all endpoints.
+
+### Stage 4 — ETA Service
+
+Implement the reusable ETA calculation service and endpoint.
+
+Test normal and fallback behavior.
+
+### Stage 5 — Cart APIs
+
+Implement cart operations and ownership checks.
+
+Test all cart business rules.
+
+### Stage 6 — Order Management
+
+Implement checkout, order snapshots, transactions, order history and ownership checks.
+
+Test transaction rollback and duplicate checkout protection.
+
+### Stage 7 — Regression Testing
+
+Run all existing and new tests.
+
+Resolve regressions without weakening previous security or tests.
+
+### Stage 8 — Documentation
+
+Update API documentation, README and ARCHITECTURE.md.
+
+### Stage 9 — Final Report
+
+Provide:
+
+1. All endpoints implemented.
+2. Request and response examples.
+3. Restaurant search and filtering behavior.
+4. ETA calculation method and assumptions.
+5. Cart business rules.
+6. Order lifecycle.
+7. Database changes and migration status.
+8. Security checks.
+9. Test results.
+10. Files created and modified.
+11. Remaining issues.
+12. Git status.
+
+Begin with Stage 1.
+
+Do not modify files until inspection is complete and the implementation plan is presented.
+
+Do not execute migrations or push code without explicit approval.

@@ -26,5 +26,11 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
 
+    # Commerce settings
+    delivery_fee: float = 40.0
+    eta_avg_speed_kmh: float = 20.0
+    eta_buffer_minutes: int = 10
+    eta_fallback_travel_minutes: int = 20
+
 
 settings = Settings()

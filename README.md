@@ -5,14 +5,16 @@ FoodPilot AI combines a React frontend, a modular FastAPI backend, an AI agent
 (orchestrated inside the backend), a standalone MCP server, PostgreSQL
 persistence, and an evaluation suite.
 
-## Project features (planned)
+## Project features
 
-- Conversational AI food ordering via an in-backend AI agent
-- Restaurant and menu browsing powered by the Twiggy Genie dataset
-- Cart and order management with order lifecycle simulation
-- Guardrails for safe agent behavior
-- MCP server exposing food-ordering tools to external AI assistants
-- Automated evaluation scripts for agent quality
+- User accounts, profiles and JWT authentication
+- Restaurant and menu discovery APIs (search, filters, sorting, pagination)
+- Delivery ETA estimates (Haversine-based with documented fallbacks)
+- Cart management and checkout with order snapshots
+- Conversational AI food ordering via an in-backend AI agent (planned)
+- Guardrails for safe agent behavior (planned)
+- MCP server exposing food-ordering tools to external AI assistants (planned)
+- Automated evaluation scripts for agent quality (planned)
 
 ## Technology stack
 
@@ -33,9 +35,11 @@ FoodPilot AI/
 │   ├── app/
 │   │   ├── core/             # config, database
 │   │   ├── models/           # SQLAlchemy models (users, restaurants, dishes, cart, orders)
-│   │   ├── schemas/          # Pydantic schemas (future phases)
-│   │   ├── api/routes/       # HTTP routers (health implemented)
-│   │   ├── services/         # business logic (future phases)
+│   │   ├── schemas/          # Pydantic schemas (auth, profile, commerce)
+│   │   ├── api/routes/       # HTTP routers (health, auth, profile, eval,
+│   │   │                     #   restaurants, dishes, cart, orders)
+│   │   ├── services/         # business logic (user, restaurant, dish,
+│   │   │                     #   cart, order, eta)
 │   │   ├── agent/            # AI agent orchestration (future phases)
 │   │   ├── guardrails/       # agent safety guardrails (future phases)
 │   │   ├── seed/             # dataset import (dataset_import.py)
@@ -120,6 +124,10 @@ See `Backend/.env.example`:
 | `JWT_ALGORITHM`     | JWT algorithm                        |
 | `JWT_EXPIRE_MINUTES`| Access-token lifetime (default 60)   |
 | `FRONTEND_URL`      | Allowed CORS origin                  |
+| `DELIVERY_FEE`      | Flat delivery fee (default 40.0)     |
+| `ETA_AVG_SPEED_KMH` | ETA travel speed assumption          |
+| `ETA_BUFFER_MINUTES`| ETA handling buffer                  |
+| `ETA_FALLBACK_TRAVEL_MINUTES` | ETA fallback travel time    |
 
 ## Running the backend
 
