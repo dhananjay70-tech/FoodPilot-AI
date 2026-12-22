@@ -170,6 +170,31 @@ curl -X POST http://localhost:8000/api/v1/orders -H "Authorization: Bearer $TOKE
 #     "delivery_fee":"40.00","total_amount":"726.00",...}
 ```
 
+## Guardrails (Phase 5)
+
+`app/guardrails/` holds pure, reusable rule functions (no FastAPI/DB coupling)
+shared by routes, services and future MCP tools / agent:
+
+| Module | Rules |
+| --- | --- |
+| `diet.py` | `veg`/`jain`/`eggetarian`/`nonveg` → allowed `veg_type`s; **jain requires `jain_friendly`** (never treated as plain veg); `nonveg`/unset = unrestricted |
+| `allergens.py` | Case-insensitive intersection of declared allergies. Checks dataset tags only — **never claims allergy-safety** (ingredient data is incomplete) |
+| `budget.py` | Profile `budget` = max intended spend per order (grand total incl. fee); `None` = no limit |
+| `injection.py` | Regex detection of prompt-injection phrases in untrusted text (restaurant/dish content) |
+
+### Where guardrails are enforced
+
+- `GET /api/v1/dishes` — `allergens=peanut,dairy` param excludes dishes
+  declaring them; authenticated users automatically exclude their profile
+  allergens (explicit param overrides profile).
+- `POST /api/v1/cart/items` — 409 when the dish declares a profile allergen.
+- `POST /api/v1/orders` — 409 on allergen conflicts, 422 when the total
+  exceeds the profile budget (full rollback; cart preserved).
+- `GET /api/v1/cart` — response includes `budget` and `budget_exceeded`.
+- Restaurant responses include `prompt_injection_risk: true` when the
+  description matches injection patterns (6 dataset restaurants are flagged;
+  descriptions are still returned as data, never executed).
+
 ## Database schema (`foodpilot`)
 
 All tables live in the PostgreSQL `foodpilot` schema (Alembic's

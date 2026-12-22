@@ -11,6 +11,7 @@ persistence, and an evaluation suite.
 - Restaurant and menu discovery APIs (search, filters, sorting, pagination)
 - Delivery ETA estimates (Haversine-based with documented fallbacks)
 - Cart management and checkout with order snapshots
+- Guardrails: diet/allergen/budget checks and prompt-injection detection
 - Conversational AI food ordering via an in-backend AI agent (planned)
 - Guardrails for safe agent behavior (planned)
 - MCP server exposing food-ordering tools to external AI assistants (planned)

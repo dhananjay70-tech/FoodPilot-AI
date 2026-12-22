@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_optional_user
 from app.core.database import get_db
+from app.guardrails import allergens as allergen_rules
 from app.models.user import User
 from app.schemas.auth import DIET_VALUES
 from app.schemas.commerce import DishListResponse, DishOut
@@ -38,6 +39,10 @@ def list_dishes(
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
     open_only: bool = False,
+    allergens: str | None = Query(
+        default=None,
+        description="Comma-separated allergens to exclude (e.g. 'peanut,dairy')",
+    ),
     sort: str = Query(default="name"),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
@@ -70,16 +75,25 @@ def list_dishes(
 
     # Diet: explicit query param wins; else use profile diet of logged-in user
     effective_diet = diet
-    if effective_diet is None and current_user is not None:
-        profile = current_user.profile
-        if profile is not None and profile.diet in DIET_VALUES:
-            effective_diet = profile.diet
+    profile = current_user.profile if current_user is not None else None
+    if effective_diet is None and profile is not None and profile.diet in DIET_VALUES:
+        effective_diet = profile.diet
+
+    # Allergens: explicit param wins; else exclude the caller's profile
+    # allergens when authenticated (declared tags only — not an allergy-safety claim)
+    if allergens is not None:
+        excluded = sorted(allergen_rules.normalize_allergens(allergens.split(",")))
+    elif profile is not None:
+        excluded = sorted(allergen_rules.normalize_allergens(profile.allergens))
+    else:
+        excluded = None
 
     items, total = dish_service.list_dishes(
         db, q=q, restaurant_id=rest_uuid, veg_type=veg_type,
         jain_only=jain_only, diet=effective_diet, min_spice=min_spice,
         max_spice=max_spice, min_price=min_price, max_price=max_price,
-        open_only=open_only, sort=sort, limit=limit, offset=offset,
+        open_only=open_only, excluded_allergens=excluded,
+        sort=sort, limit=limit, offset=offset,
     )
     return DishListResponse(
         items=[_dish_out(d) for d in items],

@@ -21,6 +21,8 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
+from app.guardrails import allergens as allergen_rules
+from app.guardrails import budget as budget_rules
 from app.models.cart import Cart, CartItem
 from app.models.order import Order, OrderItem
 from app.models.restaurant import Dish, Restaurant
@@ -58,6 +60,9 @@ def place_order(session: Session, user: User) -> Order:
 
     # Validate every line against current DB state
     closed_restaurants = set()
+    allergen_conflicts: set[str] = set()
+    profile = user.profile
+    user_allergens = profile.allergens if profile else None
     for item in items:
         dish = item.dish
         if dish is None:
@@ -65,10 +70,19 @@ def place_order(session: Session, user: User) -> Order:
         rest = dish.restaurant
         if rest is not None and not rest.is_open:
             closed_restaurants.add(rest.name)
+        allergen_conflicts.update(
+            allergen_rules.conflicting_allergens(dish.allergens, user_allergens)
+        )
     if closed_restaurants:
         raise OrderError(
             "Cannot order from closed restaurants: "
             + ", ".join(sorted(closed_restaurants)),
+            status_code=409,
+        )
+    if allergen_conflicts:
+        raise OrderError(
+            "Cart contains dish(es) with allergen(s) declared in your profile: "
+            + ", ".join(sorted(allergen_conflicts)),
             status_code=409,
         )
 
@@ -95,6 +109,15 @@ def place_order(session: Session, user: User) -> Order:
 
     delivery_fee = Decimal(str(settings.delivery_fee)) if items else Decimal("0")
     order.total_amount = order_items_subtotal + delivery_fee
+
+    # Budget guardrail: profile budget caps the order grand total
+    budget = profile.budget if profile else None
+    if budget_rules.exceeds_budget(order.total_amount, budget):
+        session.rollback()
+        raise OrderError(
+            f"Order total {order.total_amount} exceeds your budget of {budget}",
+            status_code=422,
+        )
 
     # Clear the cart inside the same transaction
     for item in items:

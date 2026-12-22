@@ -6,6 +6,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.guardrails import injection as injection_rules
 from app.models.restaurant import Dish, Restaurant
 
 MAX_PAGE_SIZE = 100
@@ -101,7 +102,9 @@ def list_restaurants(
 
 
 def _attach_dish_counts(session: Session, restaurants: list[Restaurant]) -> None:
-    """Attach a transient `dish_count` attribute to each restaurant."""
+    """Attach transient `dish_count` and `prompt_injection_risk` attributes."""
+    for r in restaurants:
+        r.prompt_injection_risk = injection_rules.contains_injection(r.description)
     if not restaurants:
         return
     counts = dict(

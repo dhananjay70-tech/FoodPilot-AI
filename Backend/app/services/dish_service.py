@@ -6,16 +6,10 @@ from decimal import Decimal
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.guardrails import diet as diet_rules
 from app.models.restaurant import Dish, Restaurant
 
 MAX_PAGE_SIZE = 100
-
-DIET_TO_VEG_TYPES = {
-    "veg": ("veg",),
-    "jain": ("veg",),  # jain handled via jain_friendly flag, not veg_type alone
-    "eggetarian": ("veg", "egg"),
-    "nonveg": ("veg", "egg", "nonveg"),
-}
 
 
 def _page(limit: int, offset: int) -> tuple[int, int]:
@@ -32,15 +26,8 @@ def resolve_dish(session: Session, ref: str) -> Dish | None:
 
 
 def diet_veg_types(diet: str | None) -> tuple[str, ...] | None:
-    """Map a user diet preference to allowed veg_type values.
-
-    'jain' maps to veg dishes only; Jain compatibility additionally requires
-    the dish's jain_friendly flag — callers must AND that condition in.
-    'nonveg' imposes no restriction.
-    """
-    if diet is None or diet == "nonveg":
-        return None
-    return DIET_TO_VEG_TYPES.get(diet)
+    """ veg_type values allowed by a diet (delegates to guardrails.diet)."""
+    return diet_rules.allowed_veg_types(diet)
 
 
 def list_dishes(
@@ -56,6 +43,7 @@ def list_dishes(
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     open_only: bool = False,
+    excluded_allergens: list[str] | None = None,
     sort: str = "name",
     limit: int = 20,
     offset: int = 0,
@@ -65,6 +53,7 @@ def list_dishes(
     `diet` applies the authenticated user's dietary preference:
     - veg/eggetarian/nonveg filter on veg_type
     - jain additionally requires jain_friendly=True (Jain is NOT plain veg)
+    `excluded_allergens` removes dishes declaring any of those allergens.
     """
     limit, offset = _page(limit, offset)
 
@@ -87,7 +76,7 @@ def list_dishes(
     allowed = diet_veg_types(diet)
     if allowed is not None:
         apply(Dish.veg_type.in_(allowed))
-        if diet == "jain":
+        if diet_rules.requires_jain_friendly(diet):
             apply(Dish.jain_friendly.is_(True))
     if min_spice is not None:
         apply(Dish.spice_level >= min_spice)
@@ -102,6 +91,10 @@ def list_dishes(
         # join needed for the restaurant filter
         stmt = stmt.join(Restaurant, Dish.restaurant_id == Restaurant.id)
         count_stmt = count_stmt.join(Restaurant, Dish.restaurant_id == Restaurant.id)
+    if excluded_allergens:
+        # exclude dishes declaring ANY of the given allergens (jsonb array overlap)
+        cond = ~func.jsonb_exists_any(Dish.allergens, excluded_allergens)
+        apply(cond)
 
     total = session.scalar(count_stmt) or 0
 

@@ -33,6 +33,7 @@ class RestaurantOut(BaseModel):
     is_open: bool
     price_band: int | None = None
     dish_count: int | None = None
+    prompt_injection_risk: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -139,6 +140,8 @@ class CartOut(BaseModel):
     delivery_fee: Decimal
     grand_total: Decimal
     item_count: int
+    budget: Decimal | None = None
+    budget_exceeded: bool = False
 
     model_config = {"from_attributes": True}
 

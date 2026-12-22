@@ -41,7 +41,7 @@ Backend/app/
 ├── services/        # business logic — user, restaurant, dish, cart,
 │                    #   order, eta services (reusable by future MCP tools)
 ├── agent/           # AI agent orchestration (Phase 3+)
-├── guardrails/      # input/output safety checks (Phase 3+)
+├── guardrails/      # diet/allergen/budget/injection rule modules
 ├── seed/            # dataset import — app.seed.dataset_import (idempotent)
 └── simulator/       # order lifecycle simulation (Phase 4+)
 ```
@@ -99,6 +99,18 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 5 scope (completed)
+
+Guardrails: `app/guardrails/` pure rule modules — diet compatibility
+(jain ≠ veg, requires `jain_friendly`), declared-allergen conflict checks
+(case-insensitive, no allergy-safety claims), budget caps (profile budget vs
+order grand total), and prompt-injection detection for untrusted
+restaurant/dish text. Wired into dish listing (allergen exclusion +
+profile-diet personalization), cart add (allergen block), checkout
+(allergen + budget enforcement with rollback), cart responses
+(`budget`/`budget_exceeded`), and restaurant responses
+(`prompt_injection_risk` flag — 6 dataset descriptions flagged).
 
 ## Phase 4 scope (completed)
 

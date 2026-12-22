@@ -17,6 +17,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
+from app.guardrails import allergens as allergen_rules
+from app.guardrails import budget as budget_rules
 from app.models.cart import Cart, CartItem
 from app.models.restaurant import Dish, Restaurant
 from app.models.user import User
@@ -107,6 +109,12 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
         agg["item_count"] += item.quantity
 
     items_subtotal, delivery_fee, grand_total, item_count = cart_totals(cart.items)
+
+    # Budget guardrail: profile budget = max intended spend per order
+    profile = cart.user.profile if cart.user else None
+    budget = profile.budget if profile else None
+    budget_exceeded = budget_rules.exceeds_budget(grand_total, budget)
+
     return {
         "id": cart.id,
         "items": items_out,
@@ -115,6 +123,8 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
         "delivery_fee": delivery_fee,
         "grand_total": grand_total,
         "item_count": item_count,
+        "budget": budget,
+        "budget_exceeded": budget_exceeded,
     }
 
 
@@ -135,6 +145,18 @@ def add_item(session: Session, user: User, dish_ref: str, quantity: int) -> dict
     if restaurant is not None and not restaurant.is_open:
         raise CartError(
             f"{restaurant.name} is currently closed and cannot take orders",
+            status_code=409,
+        )
+
+    # Allergen guardrail: never add a dish declaring a profile allergen
+    profile = user.profile
+    conflicts = allergen_rules.conflicting_allergens(
+        dish.allergens, profile.allergens if profile else None
+    )
+    if conflicts:
+        raise CartError(
+            "Dish contains allergen(s) declared in your profile: "
+            + ", ".join(conflicts),
             status_code=409,
         )
 

@@ -34,6 +34,8 @@ def _cart_out(payload: dict) -> CartOut:
         delivery_fee=payload["delivery_fee"],
         grand_total=payload["grand_total"],
         item_count=payload["item_count"],
+        budget=payload.get("budget"),
+        budget_exceeded=payload.get("budget_exceeded", False),
     )
 
 
