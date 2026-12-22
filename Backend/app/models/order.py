@@ -1,7 +1,17 @@
 import uuid
+from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, ForeignKey, Integer, Numeric, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Integer,
+    Numeric,
+    String,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -54,3 +64,32 @@ class OrderItem(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     order: Mapped["Order"] = relationship(back_populates="items")
     dish: Mapped["Dish"] = relationship(back_populates="order_items")
+
+
+class OrderConfirmation(UUIDPrimaryKeyMixin, TimestampMixin, Base):
+    """Single-use order confirmation issued by preview_order.
+
+    `token_hash` stores SHA-256 of the confirmation token (never the raw
+    token). Consumption is atomic: status flips pending -> consumed in one
+    UPDATE, so replays and concurrent checkouts are rejected.
+    """
+
+    __tablename__ = "order_confirmations"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('pending', 'consumed', 'invalidated')",
+            name="ck_order_confirmations_status",
+        ),
+        {"schema": FOOTPILOT_SCHEMA},
+    )
+
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey(f"{FOOTPILOT_SCHEMA}.users.id"), index=True, nullable=False
+    )
+    cart_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), default="pending", nullable=False)
+    big_order_acknowledged: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

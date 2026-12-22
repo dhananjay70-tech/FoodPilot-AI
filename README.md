@@ -12,9 +12,9 @@ persistence, and an evaluation suite.
 - Delivery ETA estimates (Haversine-based with documented fallbacks)
 - Cart management and checkout with order snapshots
 - Guardrails: diet/allergen/budget checks and prompt-injection detection
+- MCP server exposing 8 food-ordering tools to external AI assistants
+- Secure two-step order confirmation (single-use, expiring confirmation ids)
 - Conversational AI food ordering via an in-backend AI agent (planned)
-- Guardrails for safe agent behavior (planned)
-- MCP server exposing food-ordering tools to external AI assistants (planned)
 - Automated evaluation scripts for agent quality (planned)
 
 ## Technology stack
@@ -54,10 +54,12 @@ FoodPilot AI/
 ├── Frontend/                 # React + Vite application
 │   ├── public/
 │   └── src/
-├── MCP_Server/               # standalone MCP server (future phases)
-│   ├── server.py
-│   ├── auth.py
-│   └── tools/
+├── MCP_Server/               # standalone MCP server (Streamable HTTP)
+│   ├── foodpilot_mcp/        # server, auth, context, errors, tools/
+│   ├── tests/                # MCP test suite (68 tests)
+│   ├── requirements.txt
+│   ├── .env.example
+│   └── README.md             # full MCP documentation
 ├── Evals/                    # evaluation scripts and reports (future phases)
 │   ├── run_evals.py
 │   ├── metrics.py
@@ -166,11 +168,25 @@ Tests use `fastapi.testclient` + HTTPX. Security/schema tests are fully
 offline; API tests run against the configured database and only create and
 remove their own fixture rows — no real credentials required.
 
+## Running the MCP server
+
+The MCP server runs inside the Backend virtualenv (it imports `Backend/app`
+for services, guardrails and JWT validation — no duplicated logic):
+
+```powershell
+cd MCP_Server
+..\Backend\venv\Scripts\pip install -r requirements.txt
+..\Backend\venv\Scripts\python -m foodpilot_mcp.server
+```
+
+Listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8100`), Streamable HTTP
+transport at `/mcp`, Bearer JWT required (see `MCP_Server/README.md`).
+
 ## Database
 
 PostgreSQL (Supabase) with all application tables in the **`foodpilot` schema**:
 `users`, `user_profiles`, `restaurants`, `dishes`, `carts`, `cart_items`,
-`orders`, `order_items`. UUID primary keys; original dataset ids
+`orders`, `order_items`, `order_confirmations`. UUID primary keys; original dataset ids
 (`R001`–`R120`, `D0001`–`D3000`) are preserved in unique `source_id` columns.
 
 - 120 restaurants and 3,000 dishes are seeded from `dataset/` (read-only).

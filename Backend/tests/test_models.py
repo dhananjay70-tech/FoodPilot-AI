@@ -10,6 +10,7 @@ from app.models import (
     CartItem,
     Dish,
     Order,
+    OrderConfirmation,
     OrderItem,
     Restaurant,
     User,
@@ -25,9 +26,13 @@ EXPECTED_TABLES = {
     "cart_items",
     "orders",
     "order_items",
+    "order_confirmations",
 }
 
-MODELS = [User, UserProfile, Restaurant, Dish, Cart, CartItem, Order, OrderItem]
+MODELS = [
+    User, UserProfile, Restaurant, Dish, Cart, CartItem,
+    Order, OrderItem, OrderConfirmation,
+]
 
 
 def test_all_models_registered_in_foodpilot_schema() -> None:

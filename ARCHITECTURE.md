@@ -39,7 +39,7 @@ Backend/app/
 │                    #   restaurants, dishes, cart, orders
 ├── api/deps.py      # get_current_user + get_optional_user JWT dependencies
 ├── services/        # business logic — user, restaurant, dish, cart,
-│                    #   order, eta services (reusable by future MCP tools)
+│                    #   order, eta, confirmation services (reused by MCP)
 ├── agent/           # AI agent orchestration (Phase 3+)
 ├── guardrails/      # diet/allergen/budget/injection rule modules
 ├── seed/            # dataset import — app.seed.dataset_import (idempotent)
@@ -58,11 +58,22 @@ Design rules:
 
 - The **AI agent** (`Backend/app/agent/`) will plan conversational turns,
   call tools, and enforce guardrails.
-- The **MCP Server** (`MCP_Server/`) is a separate process exposing tools
-  such as `search_restaurants`, `get_menu`, `add_to_cart`, `place_order`.
-- Both the agent and external MCP clients call the **same tool
-  implementations**, guaranteeing consistent behavior. The backend may host
-  the canonical tool functions while the MCP server wraps them as MCP tools.
+- The **MCP Server** (`MCP_Server/`, Phase 6) is a separate process exposing
+  exactly eight tools over MCP Streamable HTTP: `search_restaurants`,
+  `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
+  `track_order`, `cancel_order`.
+- The MCP server **directly imports** the Backend's service layer
+  (`app.services.*`), guardrails (`app.guardrails.*`), JWT validation
+  (`app.core.security`) and session factory (`app.core.database`) — there
+  is no duplicated business logic and no separate auth or DB config.
+- Bearer auth is enforced by an ASGI middleware that validates the backend
+  JWT and binds the user to a request-scoped context; tools never accept
+  user-supplied ids.
+- Ordering uses a two-step confirmation: `preview_order` issues a
+  single-use, expiring `confirmation_id` (persisted in
+  `foodpilot.order_confirmations`, cart-fingerprint bound); `place_order`
+  consumes it exactly once before the authoritative transactional checkout.
+  Orders above ₹2000 require a second explicit `confirm_high_value` ack.
 
 ## PostgreSQL integration
 
@@ -70,7 +81,8 @@ Design rules:
   (the database is shared with other apps; Alembic's `include_object`
   filter and `version_table_schema` confine migrations to that schema).
 - Tables: `users`, `user_profiles`, `restaurants`, `dishes`, `carts`,
-  `cart_items`, `orders`, `order_items` — UUID PKs, dataset `source_id`
+  `cart_items`, `orders`, `order_items`, `order_confirmations` — UUID PKs,
+  dataset `source_id`
   unique columns preserve `R001`/`D0001`-style ids.
 - The `dataset/` JSON files are imported read-only by
   `Backend/app/seed/dataset_import.py` (idempotent, batched,
@@ -99,6 +111,18 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 6 scope (completed)
+
+MCP Server (`MCP_Server/foodpilot_mcp/`): FastMCP + Streamable HTTP on
+`127.0.0.1:8100/mcp`. Eight assessment tools delegating to backend services;
+ASGI Bearer middleware reusing `decode_access_token`; per-request user
+context (contextvar); consistent `{success,message,data|error}` payloads.
+`foodpilot.order_confirmations` table (migration `ba31b4a7f8b0`) persists
+single-use confirmation tokens (SHA-256 hashed, 5-min TTL, cart-fingerprint
+bound, atomic consume). `order_service.cancel_order` and diet re-validation
+in `cart_service.add_item`/checkout added backend-side. 68 MCP tests +
+248 backend tests pass.
 
 ## Phase 5 scope (completed)
 

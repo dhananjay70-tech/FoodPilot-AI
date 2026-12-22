@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import settings
 from app.guardrails import allergens as allergen_rules
 from app.guardrails import budget as budget_rules
+from app.guardrails import diet as diet_rules
 from app.models.cart import Cart, CartItem
 from app.models.order import Order, OrderItem
 from app.models.restaurant import Dish, Restaurant
@@ -61,8 +62,10 @@ def place_order(session: Session, user: User) -> Order:
     # Validate every line against current DB state
     closed_restaurants = set()
     allergen_conflicts: set[str] = set()
+    diet_violations: set[str] = set()
     profile = user.profile
     user_allergens = profile.allergens if profile else None
+    user_diet = profile.diet if profile else None
     for item in items:
         dish = item.dish
         if dish is None:
@@ -73,6 +76,10 @@ def place_order(session: Session, user: User) -> Order:
         allergen_conflicts.update(
             allergen_rules.conflicting_allergens(dish.allergens, user_allergens)
         )
+        if not diet_rules.dish_satisfies_diet(
+            dish.veg_type, dish.jain_friendly, user_diet
+        ):
+            diet_violations.add(dish.name)
     if closed_restaurants:
         raise OrderError(
             "Cannot order from closed restaurants: "
@@ -83,6 +90,12 @@ def place_order(session: Session, user: User) -> Order:
         raise OrderError(
             "Cart contains dish(es) with allergen(s) declared in your profile: "
             + ", ".join(sorted(allergen_conflicts)),
+            status_code=409,
+        )
+    if diet_violations:
+        raise OrderError(
+            "Cart contains dish(es) that do not match your diet preference "
+            f"'{user_diet}': " + ", ".join(sorted(diet_violations)),
             status_code=409,
         )
 
@@ -191,6 +204,32 @@ def get_order(session: Session, user: User, order_id: uuid.UUID) -> dict | None:
     )
     if order is None:
         return None
+    return build_order_payload(session, order)
+
+
+CANCELLABLE_STATUSES = ("placed", "confirmed")
+
+
+def cancel_order(
+    session: Session, user: User, order_id: uuid.UUID
+) -> dict:
+    """Cancel the user's order. Only allowed before preparation starts.
+
+    Returns the updated order payload; raises OrderError otherwise.
+    """
+    order = session.scalar(
+        select(Order).where(Order.id == order_id, Order.user_id == user.id)
+    )
+    if order is None:
+        raise OrderError("Order not found", status_code=404)
+    if order.status not in CANCELLABLE_STATUSES:
+        raise OrderError(
+            f"Order cannot be cancelled in status '{order.status}'",
+            status_code=409,
+        )
+    order.status = "cancelled"
+    session.commit()
+    session.refresh(order)
     return build_order_payload(session, order)
 
 

@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.config import settings
 from app.guardrails import allergens as allergen_rules
 from app.guardrails import budget as budget_rules
+from app.guardrails import diet as diet_rules
 from app.models.cart import Cart, CartItem
 from app.models.restaurant import Dish, Restaurant
 from app.models.user import User
@@ -159,6 +160,17 @@ def add_item(session: Session, user: User, dish_ref: str, quantity: int) -> dict
             + ", ".join(conflicts),
             status_code=409,
         )
+
+    # Diet guardrail: dish must satisfy the user's profile diet
+    if profile is not None and profile.diet:
+        if not diet_rules.dish_satisfies_diet(
+            dish.veg_type, dish.jain_friendly, profile.diet
+        ):
+            raise CartError(
+                f"'{dish.name}' does not match your diet preference "
+                f"'{profile.diet}'",
+                status_code=409,
+            )
 
     cart = get_or_create_cart(session, user)
     existing = session.scalar(
