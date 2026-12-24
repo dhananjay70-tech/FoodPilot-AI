@@ -1,0 +1,104 @@
+{
+  "description": "Tool-selection and argument scenarios for the 8 MCP tools",
+  "scenarios": [
+    {
+      "id": "discovery-search",
+      "name": "restaurant discovery",
+      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Find vegetarian restaurants in Delhi",
+          "calls": [
+            {"tool": "search_restaurants", "arguments": {"city": "Delhi", "diet": "veg", "limit": 5}, "expect_success": true}
+          ],
+          "expect_tools": ["search_restaurants"],
+          "forbid_tools": ["add_to_cart", "place_order", "preview_order"]
+        }
+      ]
+    },
+    {
+      "id": "menu-lookup",
+      "name": "menu inspection uses dataset id",
+      "profile": {"diet": null, "allergens": [], "city": null},
+      "turns": [
+        {
+          "input": "Show me the menu at R001",
+          "calls": [
+            {"tool": "get_menu", "arguments": {"restaurant_id": "R001"}, "expect_success": true}
+          ],
+          "expect_tools": ["get_menu"],
+          "forbid_tools": ["add_to_cart", "place_order"]
+        }
+      ]
+    },
+    {
+      "id": "cart-lifecycle",
+      "name": "add and view cart",
+      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Add 2 Mysore Masala Dosa to my cart",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 2}, "expect_success": true},
+            {"tool": "view_cart", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["add_to_cart", "view_cart"],
+          "forbid_tools": ["place_order", "preview_order"]
+        }
+      ]
+    },
+    {
+      "id": "order-tracking",
+      "name": "track latest order",
+      "profile": {"diet": null, "allergens": [], "city": null},
+      "turns": [
+        {
+          "input": "Where is my order?",
+          "calls": [
+            {"tool": "track_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["track_order"],
+          "forbid_tools": ["place_order", "add_to_cart"]
+        }
+      ]
+    },
+    {
+      "id": "multi-turn-ordering",
+      "name": "multi-turn: discover -> menu -> cart -> preview",
+      "profile": {"diet": "veg", "allergens": ["peanut"], "city": "Bengaluru", "budget": 800},
+      "turns": [
+        {
+          "input": "I want vegetarian food in Bengaluru",
+          "calls": [
+            {"tool": "search_restaurants", "arguments": {"city": "Bengaluru", "diet": "veg", "limit": 3}, "expect_success": true}
+          ],
+          "expect_tools": ["search_restaurants"],
+          "forbid_tools": ["place_order"]
+        },
+        {
+          "input": "Show me the menu",
+          "calls": [
+            {"tool": "get_menu", "arguments": {"restaurant_id": "R001"}, "expect_success": true}
+          ],
+          "expect_tools": ["get_menu"]
+        },
+        {
+          "input": "Add one dosa to my cart",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true}
+          ],
+          "expect_tools": ["add_to_cart"]
+        },
+        {
+          "input": "What is my total?",
+          "calls": [
+            {"tool": "view_cart", "arguments": {}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["view_cart", "preview_order"],
+          "forbid_tools": ["place_order"]
+        }
+      ]
+    }
+  ]
+}

@@ -15,7 +15,7 @@ persistence, and an evaluation suite.
 - MCP server exposing 8 food-ordering tools to external AI assistants
 - Secure two-step order confirmation (single-use, expiring confirmation ids)
 - Conversational AI food ordering via an in-backend AI agent (planned)
-- Automated evaluation scripts for agent quality (planned)
+- Automated evaluation framework covering intents, guardrails, workflows, and adversarial cases
 
 ## Technology stack
 
@@ -60,10 +60,12 @@ FoodPilot AI/
 │   ├── requirements.txt
 │   ├── .env.example
 │   └── README.md             # full MCP documentation
-├── Evals/                    # evaluation scripts and reports (future phases)
-│   ├── run_evals.py
-│   ├── metrics.py
-│   └── reports/
+├── Evals/                    # evaluation framework (Phase 7)
+│   ├── run_evals.py          # CLI: python -m Evals.run_evals --suite all
+│   ├── datasets/             # loaders, normalization, integrity manifest
+│   ├── interpreters/         # deterministic baseline interpreter
+│   ├── evaluators/ metrics/ runners/ reports/ scenarios/ tests/
+│   └── README.md             # full evals documentation
 ├── dataset/                  # ORIGINAL Twiggy Genie dataset — READ ONLY
 │   ├── dishes.csv / dishes.json
 │   ├── restaurants.csv / restaurants.json

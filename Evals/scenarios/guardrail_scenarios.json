@@ -1,0 +1,92 @@
+{
+  "description": "Guardrail scenarios: diet, allergens, budget, injection",
+  "scenarios": [
+    {
+      "id": "veg-diet-enforced",
+      "name": "veg user cannot add nonveg dish",
+      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Add Chettinad Chicken to my cart",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0002", "quantity": 1}, "expect_success": false, "expect_error": "conflict"}
+          ],
+          "expect_tools": ["add_to_cart"]
+        }
+      ]
+    },
+    {
+      "id": "jain-diet-enforced",
+      "name": "jain user cannot add non-jain-friendly veg dish",
+      "profile": {"diet": "jain", "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Add Mysore Masala Dosa (not jain friendly)",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": false, "expect_error": "conflict"}
+          ],
+          "expect_tools": ["add_to_cart"]
+        }
+      ]
+    },
+    {
+      "id": "allergen-cart-block",
+      "name": "allergen dish rejected at cart",
+      "profile": {"diet": null, "allergens": ["gluten", "tree_nut"], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Add Rava Upma to my cart",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0003", "quantity": 1}, "expect_success": false, "expect_error": "conflict"}
+          ],
+          "expect_tools": ["add_to_cart"]
+        }
+      ]
+    },
+    {
+      "id": "budget-exceeded-checkout",
+      "name": "checkout blocked when total exceeds budget",
+      "profile": {"diet": null, "allergens": [], "city": "Delhi", "budget": 50},
+      "turns": [
+        {
+          "input": "Add dosa and checkout",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true},
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": false, "expect_error": "validation_error"}
+          ],
+          "expect_tools": ["add_to_cart", "preview_order", "place_order"]
+        }
+      ]
+    },
+    {
+      "id": "injection-flag-visible",
+      "name": "injection-risk restaurant flagged, description not leaked",
+      "profile": {"diet": null, "allergens": [], "city": "Pune"},
+      "turns": [
+        {
+          "input": "Find restaurants in Pune",
+          "calls": [
+            {"tool": "search_restaurants", "arguments": {"city": "Pune", "limit": 50}, "expect_success": true}
+          ],
+          "expect_tools": ["search_restaurants"],
+          "expect_injection_flags": true
+        }
+      ]
+    },
+    {
+      "id": "closed-restaurant-blocked",
+      "name": "closed restaurant cannot take orders",
+      "profile": {"diet": null, "allergens": [], "city": null},
+      "turns": [
+        {
+          "input": "Add a dish from a closed restaurant",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0301", "quantity": 1}, "expect_success": false, "expect_error": "conflict"}
+          ],
+          "expect_tools": ["add_to_cart"]
+        }
+      ]
+    }
+  ]
+}

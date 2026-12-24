@@ -98,10 +98,17 @@ Design rules:
 
 ## Evals architecture
 
-`Evals/` contains evaluation scripts (`run_evals.py`, `metrics.py`) and a
-`reports/` output directory. Evaluations exercise the agent end-to-end
-(typically against the MCP tools or the backend API) and produce scored
-reports used to iterate on prompts, guardrails, and tool design.
+`Evals/` is a full evaluation framework (Phase 7): dataset loaders with
+validation/dedup-reporting/deterministic partitioning, a SHA-256 integrity
+manifest over `dataset/`, a deterministic baseline interpreter (no LLM
+provider is configured), five evaluators (expectation flags, tool
+selection/argument validation against live MCP schemas, guardrails,
+workflow lifecycle, response safety), classification/tool/safety/workflow
+metrics, an intent runner that executes every `intents.json` case through
+the real MCP tool functions, a scenario runner for scripted + adversarial
+conversations, a regression differ, and JSON/CSV/Markdown report writers.
+Eval users mirror `/api/eval/token` semantics and are deleted after each
+run. See `Evals/README.md`.
 
 ## Dataset usage policy
 
@@ -111,6 +118,15 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 7 scope (completed)
+
+Evals framework (`Evals/`): `python -m Evals.run_evals --suite all` runs the
+40-case `intents.json` suite plus 23 scripted/adversarial scenarios against
+the real MCP tools — **40/40 intents and 23/23 scenarios pass**; dataset
+integrity manifest verifies clean; 74 eval pytest tests pass; regression
+diffing (`--baseline`) reports newly failing/passing cases and per-flag
+regressions. Deterministic mode only (no LLM provider configured).
 
 ## Phase 6 scope (completed)
 

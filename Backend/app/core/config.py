@@ -32,5 +32,10 @@ class Settings(BaseSettings):
     eta_buffer_minutes: int = 10
     eta_fallback_travel_minutes: int = 20
 
+    # LLM provider (Phase 8 agent — connection verified, not yet wired in)
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash"
+    gemini_timeout_seconds: float = 30.0
+
 
 settings = Settings()

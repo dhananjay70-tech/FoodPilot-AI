@@ -139,6 +139,8 @@ def add_item(session: Session, user: User, dish_ref: str, quantity: int) -> dict
     """Add a dish to the user's cart, or increment quantity if present."""
     if quantity < 1:
         raise CartError("quantity must be a positive integer")
+    if quantity > 99:
+        raise CartError("quantity per dish cannot exceed 99", status_code=422)
     dish = resolve_dish(session, dish_ref)
     if dish is None:
         raise CartError("Dish not found", status_code=404)

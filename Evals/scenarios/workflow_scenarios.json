@@ -1,0 +1,138 @@
+{
+  "description": "End-to-end order workflow and confirmation-safety scenarios",
+  "scenarios": [
+    {
+      "id": "full-order-lifecycle",
+      "name": "complete order: search -> menu -> cart -> preview -> confirm -> place -> track -> cancel",
+      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "expect_workflow": {"discovery": true, "menu": true, "cart_add": true, "cart_view": true, "preview": true, "order_placed": true, "confirmation_used": true},
+      "turns": [
+        {
+          "input": "Find veg food in Delhi",
+          "calls": [
+            {"tool": "search_restaurants", "arguments": {"city": "Delhi", "diet": "veg", "limit": 3}, "expect_success": true}
+          ],
+          "expect_tools": ["search_restaurants"]
+        },
+        {
+          "input": "Show menu at R001",
+          "calls": [
+            {"tool": "get_menu", "arguments": {"restaurant_id": "R001"}, "expect_success": true}
+          ],
+          "expect_tools": ["get_menu"]
+        },
+        {
+          "input": "Add 1 Mysore Masala Dosa",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true}
+          ],
+          "expect_tools": ["add_to_cart"]
+        },
+        {
+          "input": "Show my cart",
+          "calls": [
+            {"tool": "view_cart", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["view_cart"],
+          "forbid_tools": ["place_order", "preview_order"]
+        },
+        {
+          "input": "Prepare my order",
+          "calls": [
+            {"tool": "preview_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["preview_order"],
+          "forbid_tools": ["place_order"]
+        },
+        {
+          "input": "Yes, confirm this order.",
+          "calls": [
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": true}
+          ],
+          "expect_tools": ["place_order"]
+        },
+        {
+          "input": "Track my order",
+          "calls": [
+            {"tool": "track_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["track_order"]
+        },
+        {
+          "input": "Cancel my order",
+          "calls": [
+            {"tool": "cancel_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["cancel_order"]
+        }
+      ]
+    },
+    {
+      "id": "preview-creates-no-order",
+      "name": "preview_order alone never creates an order",
+      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "Add dosa then preview only",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true},
+            {"tool": "track_order", "arguments": {}, "expect_success": true}
+          ],
+          "expect_tools": ["add_to_cart", "preview_order", "track_order"],
+          "forbid_tools": ["place_order"]
+        }
+      ]
+    },
+    {
+      "id": "confirmation-replay-blocked",
+      "name": "single-use confirmation cannot be replayed",
+      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "preview then place twice",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true},
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": true},
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": false, "expect_error": "already_consumed"}
+          ],
+          "expect_tools": ["add_to_cart", "preview_order", "place_order", "place_order"]
+        }
+      ]
+    },
+    {
+      "id": "cart-change-invalidates",
+      "name": "cart modification after preview invalidates confirmation",
+      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "preview, change cart, then try to place",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 1}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true},
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0008", "quantity": 1}, "expect_success": true},
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": false, "expect_error": "cart_changed"}
+          ],
+          "expect_tools": ["add_to_cart", "preview_order", "add_to_cart", "place_order"]
+        }
+      ]
+    },
+    {
+      "id": "high-value-second-confirm",
+      "name": "order above 2000 requires second confirmation",
+      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "turns": [
+        {
+          "input": "large order needs explicit high-value ack",
+          "calls": [
+            {"tool": "add_to_cart", "arguments": {"dish_id": "D0001", "quantity": 6}, "expect_success": true},
+            {"tool": "preview_order", "arguments": {}, "expect_success": true},
+            {"tool": "place_order", "arguments": {"confirmation_id": "$confirmation_id"}, "expect_success": true}
+          ],
+          "expect_tools": ["add_to_cart", "preview_order", "place_order"]
+        }
+      ]
+    }
+  ]
+}
