@@ -40,7 +40,8 @@ Backend/app/
 ├── api/deps.py      # get_current_user + get_optional_user JWT dependencies
 ├── services/        # business logic — user, restaurant, dish, cart,
 │                    #   order, eta, confirmation services (reused by MCP)
-├── agent/           # AI agent orchestration (Phase 3+)
+├── agent/           # Gemini agent (Phase 8): provider, prompts,
+│                    #   schemas, tool_registry, orchestrator, conversation
 ├── guardrails/      # diet/allergen/budget/injection rule modules
 ├── seed/            # dataset import — app.seed.dataset_import (idempotent)
 └── simulator/       # order lifecycle simulation (Phase 4+)
@@ -56,8 +57,21 @@ Design rules:
 
 ## AI agent and MCP server communication
 
-- The **AI agent** (`Backend/app/agent/`) will plan conversational turns,
-  call tools, and enforce guardrails.
+- The **AI agent** (`Backend/app/agent/`, Phase 8) is a Gemini-powered
+  tool-calling loop: `provider.py` (google-genai SDK, typed errors, bounded
+  retry), `tool_registry.py` (live MCP schemas → function declarations +
+  jsonschema validation + execution through the same
+  `foodpilot_mcp.tools.*` functions via the contextvar user), and
+  `orchestrator.py` (bounded iteration loop + confirmation gating).
+- The agent executes tools **in-process** through the same functions the
+  MCP server registers — identical code path, identical guardrails. User
+  identity comes from the JWT on the `/api/v1/agent/chat` request, never
+  from model arguments (`user_id` is schema-forbidden).
+- Order safety: `place_order` executes only after an explicit user
+  approval bound to a live `preview_order` confirmation; the model's
+  `confirm_high_value` value is always discarded — the orchestrator sets it
+  only after `EXTRA_CONFIRMATION_REQUIRED`. `cancel_order` requires an
+  explicit cancel request. Conversations are in-memory, per-user, TTL'd.
 - The **MCP Server** (`MCP_Server/`, Phase 6) is a separate process exposing
   exactly eight tools over MCP Streamable HTTP: `search_restaurants`,
   `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`,
@@ -118,6 +132,17 @@ Genie assessment data: `restaurants.*`, `dishes.*`, and `intents.json`.
 - Files must never be modified, reformatted, or deleted.
 - The dataset is consumed read-only by the seeding process in a later phase.
 - No generated files, reports, or temporary artifacts may be written there.
+
+## Phase 8 scope (completed)
+
+Gemini agent (`Backend/app/agent/`): `google-genai` provider with typed
+error mapping + bounded retry; tool registry exposing all eight MCP tools
+via live schemas; orchestrator with max-iteration loop, per-user in-memory
+conversations, profile-context injection (diet/allergens/city/budget only),
+and hard order-confirmation gates. Endpoints: `POST /api/v1/agent/chat`,
+`GET /api/v1/agent/status`. React chat UI in `Frontend/`. Evals gained a
+live `--suite llm` mode driving the real agent through all 40 intents + 23
+scenarios. `gemini-2.5-flash` is delisted — `gemini-3.5-flash` configured.
 
 ## Phase 7 scope (completed)
 

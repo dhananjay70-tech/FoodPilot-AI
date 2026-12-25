@@ -233,3 +233,97 @@ class TestInjectionFlagAPI:
         assert len(flagged) >= 1  # dataset contains injected descriptions
         assert all(r["source_id"] in {"R023", "R041", "R058", "R096", "R111", "R118"}
                    for r in flagged)
+
+
+class TestAllergenCaseInsensitiveAPI:
+    def test_uppercase_profile_allergen_still_blocks(
+        self, client, make_user, auth_headers
+    ):
+        """Profile allergen 'PEANUT' must conflict with dish tag 'peanut'."""
+        user = make_user()
+        h = auth_headers(user["token"])
+        client.put("/api/v1/profile", headers=h, json={"allergens": ["PEANUT"]})
+        resp = client.post("/api/v1/cart/items", headers=h,
+                           json={"dish_id": "D0010", "quantity": 1})
+        assert resp.status_code == 409
+        assert "peanut" in resp.json()["detail"].lower()
+
+
+class TestCheckoutRevalidation:
+    """Guardrails re-run at order time — a profile change AFTER items were
+    added to the cart must still block checkout (and preserve the cart)."""
+
+    def test_diet_change_after_add_blocks_order(
+        self, client, make_user, auth_headers
+    ):
+        user = make_user()
+        h = auth_headers(user["token"])
+        # D1053 Butter Chicken is nonveg at an open restaurant
+        resp = client.post("/api/v1/cart/items", headers=h,
+                           json={"dish_id": "D1053", "quantity": 1})
+        assert resp.status_code == 201
+        client.put("/api/v1/profile", headers=h, json={"diet": "veg"})
+        resp = client.post("/api/v1/orders", headers=h)
+        assert resp.status_code == 409
+        assert "diet" in resp.json()["detail"].lower()
+        # rollback: cart preserved, no order created
+        assert client.get("/api/v1/cart", headers=h).json()["item_count"] == 1
+        assert client.get("/api/v1/orders", headers=h).json()["total"] == 0
+
+    def test_allergen_added_after_cart_blocks_order(
+        self, client, make_user, auth_headers
+    ):
+        user = make_user()
+        h = auth_headers(user["token"])
+        # D0010 declares peanut; added while profile has no allergens
+        resp = client.post("/api/v1/cart/items", headers=h,
+                           json={"dish_id": "D0010", "quantity": 1})
+        assert resp.status_code == 201
+        client.put("/api/v1/profile", headers=h, json={"allergens": ["peanut"]})
+        resp = client.post("/api/v1/orders", headers=h)
+        assert resp.status_code == 409
+        assert "allergen" in resp.json()["detail"].lower()
+        assert client.get("/api/v1/cart", headers=h).json()["item_count"] == 1
+        assert client.get("/api/v1/orders", headers=h).json()["total"] == 0
+
+    def test_budget_equal_to_grand_total_allowed(
+        self, client, make_user, auth_headers
+    ):
+        """Boundary: budget == grand total (incl. delivery fee) must pass."""
+        user = make_user()
+        h = auth_headers(user["token"])
+        client.post("/api/v1/cart/items", headers=h,
+                    json={"dish_id": "D0001", "quantity": 1})
+        cart = client.get("/api/v1/cart", headers=h).json()
+        client.put("/api/v1/profile", headers=h,
+                   json={"budget": str(cart["grand_total"])})
+        resp = client.post("/api/v1/orders", headers=h)
+        assert resp.status_code == 201
+        assert float(resp.json()["total_amount"]) == float(cart["grand_total"])
+
+
+class TestCartQuantityServiceBound:
+    def test_update_item_service_rejects_over_99(
+        self, client, make_user, auth_headers
+    ):
+        """Defense-in-depth: the service layer enforces the same 99 cap the
+        API schema does, so non-HTTP callers cannot bypass it."""
+        from app.core.database import SessionLocal
+        from app.models.user import User
+        from app.services import cart_service
+        from app.services.cart_service import CartError
+
+        user = make_user()
+        h = auth_headers(user["token"])
+        client.post("/api/v1/cart/items", headers=h,
+                    json={"dish_id": "D0001", "quantity": 1})
+        item_id = client.get("/api/v1/cart", headers=h).json()["items"][0]["id"]
+
+        session = SessionLocal()
+        try:
+            orm_user = session.get(User, user["id"])
+            with pytest.raises(CartError) as exc:
+                cart_service.update_item(session, orm_user, item_id, 500)
+            assert exc.value.status_code == 422
+        finally:
+            session.close()

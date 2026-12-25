@@ -195,6 +195,71 @@ shared by routes, services and future MCP tools / agent:
   description matches injection patterns (6 dataset restaurants are flagged;
   descriptions are still returned as data, never executed).
 
+## Gemini agent (Phase 8)
+
+`app/agent/` implements a conversational food-ordering agent powered by
+Gemini (`google-genai` SDK). It reuses the eight existing MCP tools — no
+duplicated business logic.
+
+### Architecture
+
+| Module | Responsibility |
+|---|---|
+| `provider.py` | `GeminiProvider` — SDK wrapper; typed errors (invalid key, 429, 5xx, timeout, empty/MAX_TOKENS), bounded backoff on retryable errors only, `ping()` diagnostics |
+| `prompts.py` | System prompt: untrusted-data rules, no invented ids, order-confirmation discipline |
+| `schemas.py` | `ChatRequest`/`ChatResponse`, `Conversation`, `PendingConfirmation` |
+| `tool_registry.py` | Live MCP tool schemas → Gemini function declarations; jsonschema arg validation; executes the real `foodpilot_mcp.tools.*` functions with the request user's contextvar |
+| `orchestrator.py` | Model/tool loop (bounded by `AGENT_MAX_ITERATIONS`), confirmation gating |
+| `conversation.py` | In-memory per-user conversation store (TTL + history limit; no new tables) |
+
+### Endpoints
+
+- `POST /api/v1/agent/chat` — Bearer auth. Body:
+  `{"message": "...", "conversation_id": null, "confirm_order": false}`.
+  Response: `{conversation_id, message, tool_calls[], requires_confirmation,
+  confirmation_id, order_status}`.
+- `GET /api/v1/agent/status` — provider diagnostics (configured/reachable/
+  model) — never exposes the API key.
+
+### Order-confirmation safety (critical)
+
+- `place_order` is **never** executed on the model's decision. It runs only
+  when the conversation holds a live `preview_order` confirmation AND the
+  user explicitly approved it this turn (`confirm_order: true` in the
+  request, or an explicit approval phrase like "yes, place the order" in
+  the user's own message).
+- `confirm_high_value` is **stripped from model arguments** and set only by
+  the orchestrator, and only after the tool itself returned
+  `EXTRA_CONFIRMATION_REQUIRED` — preserving the two-step >₹2000 protocol.
+- `cancel_order` requires an explicit cancel request in the user's message.
+- Confirmation tokens remain single-use, cart-fingerprint-bound, user-bound
+  and TTL-limited (Phase 6 `order_confirmations` — unchanged).
+
+### Configuration (`.env`)
+
+```
+GEMINI_API_KEY=...          # secret — never committed
+GEMINI_MODEL=gemini-3.5-flash
+GEMINI_TIMEOUT_SECONDS=30
+AGENT_MAX_ITERATIONS=8
+AGENT_MAX_OUTPUT_TOKENS=2048
+AGENT_HISTORY_LIMIT=30
+AGENT_CONVERSATION_TTL_SECONDS=3600
+```
+
+`gemini-2.5-flash` is delisted for new API keys — use `gemini-3.5-flash`
+(or `gemini-3.5-flash-lite` as fallback). Thinking models need
+`maxOutputTokens` ≥ ~256.
+
+### Known limitations
+
+- Conversations are in-memory: restart loses history (clients get a fresh
+  `conversation_id`); no DB persistence by design (no migration added).
+- Provider errors map to 429/502/503/504 with generic messages — raw
+  provider responses are never returned to clients.
+- The agent sees only diet/allergens/city/budget from the profile — never
+  name, phone, or address.
+
 ## Database schema (`foodpilot`)
 
 All tables live in the PostgreSQL `foodpilot` schema (Alembic's

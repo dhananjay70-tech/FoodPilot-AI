@@ -197,6 +197,8 @@ def update_item(
     """Update an item's quantity. Item must belong to the user's cart."""
     if quantity < 1:
         raise CartError("quantity must be a positive integer; use DELETE to remove")
+    if quantity > 99:
+        raise CartError("quantity per dish cannot exceed 99", status_code=422)
     cart = get_or_create_cart(session, user)
     item = session.scalar(
         select(CartItem).where(

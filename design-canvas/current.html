@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:"Segoe UI",system-ui,sans-serif}
+body{background:#faf6ef;color:#221d18;height:100vh;overflow:hidden}
+.app{display:grid;grid-template-columns:248px 1fr 340px;height:100vh}
+.side{background:#fff;border-right:1px solid #ece4d6;padding:20px 14px;display:flex;flex-direction:column;gap:18px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 8px;font-weight:800;font-size:17px}
+.brand svg{color:#ff5a3c}
+.brand em{color:#ff5a3c;font-style:normal}
+.newchat{background:#ff5a3c;color:#fff;border:none;border-radius:10px;padding:11px 14px;font-weight:600;font-size:14px;display:flex;align-items:center;justify-content:center;gap:8px}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav div{padding:10px 12px;border-radius:10px;color:#6b6157;font-weight:600;font-size:14px;display:flex;align-items:center;gap:10px}
+.nav div.on{background:#ffe9e2;color:#e8482a}
+.nav svg{width:17px;height:17px;flex:none}
+.foot{margin-top:auto;border-top:1px solid #ece4d6;padding-top:12px;font-size:12px;color:#9a9084;display:flex;flex-direction:column;gap:8px}
+.foot .who{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.foot button{background:none;border:none;color:#6b6157;font-weight:600;font-size:13px;display:flex;align-items:center;gap:8px;padding:4px 0;text-align:left}
+.main{display:flex;flex-direction:column;min-width:0}
+.visual{height:240px;position:relative;display:flex;align-items:center;justify-content:center}
+.orb{width:170px;height:170px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffd9c9,#ffe9e2 60%,#fff);box-shadow:0 20px 50px rgba(255,90,60,.18)}
+.status{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:#fff;border:1px solid #ece4d6;border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;color:#6b6157;box-shadow:0 1px 2px rgba(34,29,24,.05),0 8px 24px rgba(34,29,24,.07);display:flex;gap:8px;align-items:center}
+.status b{width:8px;height:8px;border-radius:50%;background:#9a9084}
+.chat{flex:1;overflow-y:auto;padding:8px 20px 16px;display:flex;flex-direction:column;gap:14px}
+.welcome{text-align:center;margin:auto 0}
+.welcome h2{font-size:26px;margin-bottom:8px}
+.welcome p{color:#6b6157;max-width:460px;margin:0 auto 20px}
+.chips{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.chip{border:1px solid #ece4d6;background:#fff;border-radius:999px;padding:9px 14px;font-size:13px;font-weight:600}
+.chip:hover{border-color:#ff5a3c;background:#ffe9e2;color:#e8482a}
+.msg{max-width:78%;display:flex;flex-direction:column}
+.msg.u{align-self:flex-end}.msg.a{align-self:flex-start}
+.bub{padding:12px 16px;border-radius:16px;font-size:14.5px;line-height:1.55}
+.msg.u .bub{background:#ff5a3c;color:#fff;border-bottom-right-radius:4px}
+.msg.a .bub{background:#fff;border:1px solid #ece4d6;border-bottom-left-radius:4px;box-shadow:0 1px 2px rgba(34,29,24,.05),0 8px 24px rgba(34,29,24,.07)}
+.trace{margin-top:10px;border-top:1px dashed #ece4d6;padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.tr{border:1px solid #ece4d6;background:#f6f1e8;border-radius:10px;font-size:12.5px}
+.tr summary{padding:7px 10px;display:flex;gap:8px;align-items:center;list-style:none}
+.tr .s{margin-left:auto;color:#6b6157;font-size:12px}
+.ok{color:#2e9e5b;font-weight:700;display:inline-flex}.er{color:#d64545;font-weight:700}
+.prev{margin-top:12px;border:1px solid #ff5a3c;border-radius:10px;background:#ffe9e2;padding:14px}
+.prev b{display:block;margin-bottom:4px}.prev small{color:#6b6157;display:block;margin-bottom:12px;font-size:12.5px}
+.pvbtns{display:flex;gap:10px}
+.pvbtns button{border:none;border-radius:999px;padding:8px 16px;font-weight:600;font-size:13px}
+.pv1{background:#ff5a3c;color:#fff}.pv2{background:transparent;border:1px solid #ece4d6;color:#221d18}
+.composer{display:flex;gap:10px;align-items:flex-end;margin:0 20px 20px;background:#fff;border:1px solid #ece4d6;border-radius:20px;padding:12px;box-shadow:0 1px 2px rgba(34,29,24,.05),0 8px 24px rgba(34,29,24,.07)}
+.composer textarea{flex:1;border:none;outline:none;resize:none;font-size:14px;padding:8px 4px;color:#221d18;background:transparent}
+.composer textarea::placeholder{color:#9a9084}
+.composer button{width:42px;height:42px;border:none;border-radius:50%;background:#ff5a3c;color:#fff;display:flex;align-items:center;justify-content:center}
+.cart{border-left:1px solid #ece4d6;background:#fff;display:flex;flex-direction:column}
+.cart h2{font-size:17px;padding:18px 18px 10px;display:flex;justify-content:space-between;align-items:center}
+.cart h2 button{border:none;background:none;color:#e8482a;font-size:12px;font-weight:600}
+.ci{margin:0 18px;padding:12px;border:1px solid #ece4d6;border-radius:10px;background:#f6f1e8;font-size:13px}
+.ci .n{font-weight:700;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ci .m{color:#6b6157;font-size:12px;margin-top:3px}
+.ci .p{color:#6b6157;font-size:12.5px;margin-top:4px}
+.badge{font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:6px;border:1px solid}
+.vg{color:#2e9e5b;border-color:#2e9e5b;background:#e7f6ec}.jn{color:#5b4bb3;border-color:#b9aee8;background:#efecfb}
+.al{font-size:11.5px;color:#8a5a00;background:#fff4e0;padding:3px 8px;border-radius:6px;font-weight:600;display:inline-flex;align-items:center;gap:5px;margin-top:4px}
+.qty{display:flex;gap:4px;align-items:center;margin-top:8px}
+.qty button{width:26px;height:26px;border:1px solid #ece4d6;border-radius:8px;background:#fff;font-weight:700;display:flex;align-items:center;justify-content:center;color:#221d18}
+.qty span{min-width:18px;text-align:center;font-weight:700;font-size:13px}
+.sum{margin-top:auto;padding:16px 18px 18px;border-top:1px solid #ece4d6;display:flex;flex-direction:column;gap:8px}
+.sr{display:flex;justify-content:space-between;font-size:14px;color:#6b6157}
+.st{font-size:17px;font-weight:800;color:#221d18;padding-top:6px;border-top:1px dashed #ece4d6}
+.checkout{background:#ff5a3c;color:#fff;border:none;border-radius:999px;padding:12px;font-weight:700;width:100%}
+.hint{font-size:11.5px;color:#9a9084;text-align:center}
+.time{font-size:11px;color:#9a9084}
+svg{display:inline-block;vertical-align:-2px}
+.composer textarea.nudge{animation:nudge .4s}
+@keyframes nudge{0%,100%{transform:translateX(0)}25%{transform:translateX(-4px)}75%{transform:translateX(4px)}}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-bowl" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16a8 8 0 0 1-16 0z"/><path d="M9 8c0-1.6 1-2.2 1-3.8M13.5 8c0-1.6 1-2.2 1-3.8"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="i-spark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l1.9 5.4L19.5 10l-5.6 1.7L12 17.2l-1.9-5.5L4.5 10l5.6-1.6z"/></symbol>
+<symbol id="i-utensils" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3v6a2 2 0 0 0 2 2v10M7 3v4M11 3v4"/><path d="M16 3c-1.8 0-2.5 1.6-2.5 3.8S14.2 10.5 16 10.5V21"/></symbol>
+<symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M3.5 8l8.5-4.5L20.5 8v8l-8.5 4.5L3.5 16z"/><path d="M3.5 8l8.5 4.5L20.5 8M12 12.5V21"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="8" r="3.8"/><path d="M4.5 20.5c.8-3.6 3.8-5.7 7.5-5.7s6.7 2.1 7.5 5.7"/></symbol>
+<symbol id="i-logout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 21H5.5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5M21 12H9.5"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12.5l5 5L19.5 7"/></symbol>
+<symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+<symbol id="i-minus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M5 12h14"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="i-alert" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4L2.8 19.5h18.4z"/><path d="M12 10v4M12 17.2v.3"/></symbol>
+</defs></svg>
+<div class="app">
+  <aside class="side">
+    <div class="brand"><svg width="24" height="24"><use href="#i-bowl"/></svg>FoodPilot <em>AI</em></div>
+    <button class="newchat"><svg width="15" height="15"><use href="#i-plus"/></svg>New conversation</button>
+    <nav class="nav">
+      <div class="on"><svg><use href="#i-spark"/></svg>Assistant</div>
+      <div><svg><use href="#i-utensils"/></svg>Explore restaurants</div>
+      <div><svg><use href="#i-box"/></svg>My orders</div>
+      <div><svg><use href="#i-user"/></svg>Profile</div>
+    </nav>
+    <div class="foot"><div class="who">ui_test@example.com</div><button id="logout"><svg width="15" height="15"><use href="#i-logout"/></svg>Logout</button></div>
+  </aside>
+  <main class="main">
+    <div class="visual">
+      <div class="orb"></div>
+      <div class="status"><b></b>Ready when you are</div>
+    </div>
+    <div class="chat" id="chat">
+      <div class="msg u"><div class="bub">Find vegetarian food in Delhi under ₹500</div><div class="time" style="align-self:flex-end">14:02</div></div>
+      <div class="msg a"><div class="bub">I found 3 veg-friendly restaurants in Delhi. Here are the best matches:
+        <div class="trace">
+          <details class="tr" open><summary><span class="ok"><svg width="12" height="12"><use href="#i-check"/></svg></span><b>Restaurant search</b><span class="s">Done.</span></summary></details>
+          <details class="tr"><summary><span class="ok"><svg width="12" height="12"><use href="#i-check"/></svg></span><b>Menu lookup</b><span class="s">Menu loaded.</span></summary></details>
+        </div>
+        <div class="prev"><b>Ready to place your order?</b><small>Review the preview above, then confirm explicitly. Large orders may ask for one more confirmation.</small>
+          <div class="pvbtns"><button class="pv1">Confirm order</button><button class="pv2">Go back</button></div>
+        </div>
+      </div><div class="time">14:02</div></div>
+    </div>
+    <form class="composer" id="composer"><textarea rows="1" placeholder="Ask for food, check your cart, track an order…"></textarea><button type="button" id="send"><svg width="17" height="17"><use href="#i-send"/></svg></button></form>
+  </main>
+  <aside class="cart">
+    <h2>Your cart <button id="clear">Clear</button></h2>
+    <div id="cartitems">
+    <div class="ci"><div class="n">Mysore Masala Dosa <span class="badge vg">Veg</span></div>
+      <div class="m">Dosa House · Delhi</div><div class="p">₹343 each · ₹343</div>
+      <span class="al"><svg width="11" height="11"><use href="#i-alert"/></svg>Contains: dairy</span>
+      <div class="qty"><button data-d="-1"><svg width="11" height="11"><use href="#i-minus"/></svg></button><span>1</span><button data-d="1"><svg width="11" height="11"><use href="#i-plus"/></svg></button><button data-r="1"><svg width="10" height="10"><use href="#i-x"/></svg></button></div></div>
+    <div class="ci"><div class="n">Idli Sambar <span class="badge vg">Veg</span> <span class="badge jn">Jain</span></div>
+      <div class="m">Dosa House · Delhi</div><div class="p">₹120 each · ₹240</div>
+      <div class="qty"><button data-d="-1"><svg width="11" height="11"><use href="#i-minus"/></svg></button><span>2</span><button data-d="1"><svg width="11" height="11"><use href="#i-plus"/></svg></button><button data-r="1"><svg width="10" height="10"><use href="#i-x"/></svg></button></div></div>
+    </div>
+    <div class="sum">
+      <div class="sr"><span>Items</span><span>₹583</span></div>
+      <div class="sr"><span>Delivery fee</span><span>₹40</span></div>
+      <div class="sr st"><span>Grand total</span><span>₹623</span></div>
+      <button class="checkout">Review &amp; checkout</button>
+      <div class="hint">Checkout goes through the assistant's order preview and your explicit confirmation.</div>
+    </div>
+  </aside>
+</div>
+<script>
+const q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)];
+qa('.chip').forEach(c=>c.onclick=()=>{const t=q('#composer textarea');t.value=c.textContent.trim();t.focus()});
+qa('.qty').forEach(g=>{const s=g.querySelector('span');g.querySelectorAll('button').forEach(b=>{b.onclick=()=>{if(b.dataset.r){g.closest('.ci').remove();return}let n=+s.textContent;if(b.dataset.d==='1'&&n<99)s.textContent=n+1;if(b.dataset.d==='-1'&&n>1)s.textContent=n-1}})});
+q('.pv1').onclick=()=>{const card=q('.prev');card.innerHTML='<div style="display:flex;gap:10px;align-items:center"><span style="width:28px;height:28px;border-radius:50%;background:#2e9e5b;color:#fff;display:flex;align-items:center;justify-content:center"><svg width="14" height="14"><use href="#i-check"/></svg></span><div><b>Order placed</b><small style="color:#6b6157;font-size:12.5px">Track it under My orders.</small></div></div>'};
+q('.pv2').onclick=()=>{q('.prev').style.display='none'};
+q('#send').onclick=()=>{const t=q('#composer textarea'),txt=t.value.trim();if(!txt){t.classList.remove('nudge');void t.offsetWidth;t.classList.add('nudge');setTimeout(()=>t.classList.remove('nudge'),400);t.focus();return}t.value='';const chat=q('#chat');const u=document.createElement('div');u.className='msg u';u.innerHTML='<div class="bub"></div>';u.querySelector('.bub').textContent=txt;chat.appendChild(u);const a=document.createElement('div');a.className='msg a';a.innerHTML='<div class="bub">Looking that up…</div>';chat.appendChild(a);chat.scrollTop=chat.scrollHeight;setTimeout(()=>{a.querySelector('.bub').textContent='Here are a few options that fit — tell me which one and I\'ll add it to your cart.';chat.scrollTop=chat.scrollHeight},900)};
+q('#composer').onsubmit=e=>{e.preventDefault();q('#send').click()};
+q('#clear').onclick=()=>{q('#cartitems').innerHTML='<div class="empty" style="padding:24px 0">Your cart is empty.<br>Ask the assistant to find food and add it here.</div>'};
+q('#logout').onclick=()=>{q('#logout').innerHTML='<svg width="15" height="15"><use href="#i-logout"/></svg>Signed out'};
+q('.newchat').onclick=()=>{const chat=q('#chat');chat.innerHTML='<div class="welcome"><h2>What are you craving?</h2><p>I can find restaurants, check menus, manage your cart, preview orders and track deliveries.</p><div class="chips"><button class="chip">Find vegetarian food in Delhi.</button><button class="chip">Show me South Indian restaurants.</button><button class="chip">Find Jain food under ₹500.</button></div></div>';chat.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{const t=q('#composer textarea');t.value=c.textContent.trim();t.focus()});q('#composer textarea').focus()};
+q('#send').setAttribute('aria-label','Send message');
+q('.checkout').onclick=()=>{const t=q('#composer textarea');t.value='Please preview my order so I can confirm checkout.';q('#send').click()};
+</script>
+</body></html>

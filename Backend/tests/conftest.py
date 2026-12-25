@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.core.database import SessionLocal
 from app.main import app
-from app.models.order import Order
+from app.models.order import Order, OrderConfirmation
 from app.models.user import User
 
 TEST_PASSWORD = "TestPassw0rd!"
@@ -37,6 +37,9 @@ def cleanup_users():
     session = SessionLocal()
     try:
         for uid in created:
+            session.query(OrderConfirmation).filter(
+                OrderConfirmation.user_id == uid
+            ).delete()
             for order in session.query(Order).filter(Order.user_id == uid).all():
                 session.delete(order)
             user = session.get(User, uid)

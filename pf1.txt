@@ -1,0 +1,509 @@
+# FOODPILOT AI — PHASE 8: PREMIUM AI AGENT FRONTEND
+
+Act as a senior React.js engineer, frontend architect and UI/UX designer.
+
+Build a premium, production-quality AI Agent frontend for the existing FoodPilot AI application.
+
+PROJECT:
+C:\Users\niran\Desktop\FoodPilot AI
+
+IMPORTANT PROJECT CONTEXT:
+
+The backend and Gemini-powered agent are already implemented.
+
+Existing backend capabilities:
+- Gemini-powered AI agent.
+- POST /api/v1/agent/chat
+- JWT authentication.
+- 8 existing MCP tools.
+- Restaurant and dish discovery.
+- Cart management.
+- Order preview and confirmation.
+- Guardrails and budget validation.
+- Conversation management.
+- Tool execution summaries.
+
+DO NOT rebuild the backend agent.
+DO NOT duplicate existing backend business logic.
+DO NOT change working backend APIs unnecessarily.
+
+The task is to build the React frontend for the AI Agent.
+
+# 1. FIRST: AUDIT THE EXISTING PROJECT
+
+Before writing code, inspect:
+
+Frontend/package.json
+Frontend/src/
+Frontend/App.jsx
+Frontend/style.css
+Frontend/src/components/
+Backend/app/api/routes/agent.py
+Backend/app/agent/schemas.py
+Backend/app/api/routes/cart.py
+Backend/app/api/routes/orders.py
+Backend/app/api/routes/restaurants.py
+Backend/app/api/routes/dishes.py
+
+Understand:
+- Existing React version.
+- Existing dependencies.
+- Current authentication implementation.
+- Actual agent chat request/response schema.
+- Actual cart API contracts.
+- Actual order confirmation protocol.
+- Existing frontend structure.
+
+Do not assume API response shapes.
+
+Create an implementation plan before coding.
+
+# 2. DESIGN VISION
+
+Build FoodPilot AI as a premium AI-powered food ordering assistant.
+
+The main experience should feel like interacting with an intelligent AI agent, not a generic food delivery website.
+
+Design references:
+- Modern AI assistant interfaces.
+- Premium SaaS dashboards.
+- Minimal conversational interfaces.
+- High-quality food ordering applications.
+
+Visual direction:
+- Warm cream/off-white background.
+- Deep charcoal typography.
+- Orange/coral accent color.
+- Clean white surfaces.
+- Subtle borders and shadows.
+- Rounded corners.
+- Excellent spacing.
+- Smooth micro-interactions.
+- Premium typography.
+
+Avoid clutter, excessive gradients and unnecessary animations.
+
+# 3. PARTICLE AGENT — MAIN VISUAL COMPONENT
+
+IMPORTANT: Use the Particle Agent React component provided in the supplied reference.
+
+Reference:
+https://21st.dev/@movin/components/particle-agent
+
+The supplied component uses WebGL and React.
+
+It contains these visual states:
+
+- idle
+- listening
+- thinking
+- research
+- review
+- analyse
+- voice
+- reading
+- speaking
+- streaming
+- error
+- asleep
+
+Integrate it as the visual identity of the FoodPilot AI assistant.
+
+CRITICAL TECHNICAL REQUIREMENTS:
+
+- Existing project uses JavaScript and JSX.
+- Convert the supplied TypeScript component to plain JavaScript JSX.
+- Remove all TypeScript interfaces, type aliases, annotations and type-only syntax.
+- Do not install TypeScript.
+- Do not convert the entire project to TypeScript.
+- Preserve the component's WebGL behavior.
+- Preserve its reduced-motion accessibility support.
+- Handle browsers where WebGL is unavailable gracefully.
+- Clean up WebGL resources and animation loops when unmounted.
+- Avoid unnecessary reinitialization on React renders.
+
+Suggested location:
+
+Frontend/src/components/agent/ParticleAgent.jsx
+
+The visual component must be connected to the actual agent lifecycle.
+
+State mapping:
+
+| Agent event | Particle state |
+| User focuses/types | listening |
+| User sends message | thinking |
+| Gemini is processing | thinking |
+| Restaurant search tool | research |
+| Menu retrieval | reading |
+| Agent prepares response | speaking |
+| Response streaming | streaming |
+| API/tool error | error |
+| Waiting for user | idle |
+
+Do not animate states randomly.
+
+The visual state must reflect real frontend/backend events.
+
+# 4. MAIN AGENT CHAT SCREEN
+
+Build a beautiful agent workspace.
+
+Desktop layout:
+
+LEFT SIDEBAR:
+- FoodPilot AI logo.
+- New conversation.
+- Recent conversations (only if available).
+- Explore restaurants.
+- My orders.
+- Profile.
+- Settings.
+- Logout.
+
+CENTER:
+- Particle Agent visual.
+- Agent status label.
+- Conversation messages.
+- Message composer.
+- Suggested prompts.
+
+RIGHT SIDEBAR:
+- Live cart.
+- Cart item count.
+- Subtotal.
+- Delivery fee.
+- Grand total.
+- Checkout/order preview entry point.
+
+The chat should remain the primary experience.
+
+Make the layout responsive for mobile and tablet.
+
+# 5. CHAT EXPERIENCE
+
+Connect to the existing:
+
+POST /api/v1/agent/chat
+
+Use the actual backend contract.
+
+Send:
+- message
+- conversation_id when available
+- confirm_order only when the user explicitly approves, if required by the existing schema.
+
+Include the existing JWT in the Authorization header.
+
+Implement:
+
+- User message bubbles.
+- Assistant response bubbles.
+- Message timestamps.
+- Loading states.
+- Error handling.
+- Auto-scroll.
+- Enter to send.
+- Shift+Enter for newline.
+- Empty conversation welcome screen.
+- Suggested prompts.
+- Conversation ID handling.
+- Prevent duplicate submissions.
+
+Example prompts:
+
+"Find vegetarian food in Delhi."
+
+"Show me South Indian restaurants."
+
+"Find Jain food under ₹500."
+
+"Show me the cheapest dosa."
+
+"Add two Mysore Masala Dosas to my cart."
+
+Do not expose the Gemini API key.
+
+# 6. STREAMING RESPONSES
+
+Inspect the actual backend implementation first.
+
+If a streaming endpoint exists, integrate the real protocol using the correct response format.
+
+If the backend only supports normal JSON responses:
+- Keep the existing chat API working.
+- Do not simulate fake token-by-token streaming.
+- Do not pretend a loading animation is real streaming.
+- Document that genuine streaming requires backend SSE or WebSocket support.
+
+Keep the frontend architecture ready for future streaming integration.
+
+# 7. MCP TOOL EXECUTION VISUALIZATION
+
+The agent must visibly communicate what it is doing.
+
+Create a reusable ToolTrace component.
+
+Display actual tool execution summaries returned by the backend.
+
+Available MCP tools:
+
+1. search_restaurants
+2. get_menu
+3. add_to_cart
+4. view_cart
+5. preview_order
+6. place_order
+7. track_order
+8. cancel_order
+
+Example UI:
+
+Searching restaurants...
+✓ Found matching restaurants.
+
+Fetching menu...
+✓ Menu loaded.
+
+Adding dishes to cart...
+✓ Cart updated.
+
+Preparing order preview...
+✓ Waiting for your confirmation.
+
+Each trace should show:
+- Tool name.
+- Human-readable description.
+- Status.
+- Result summary.
+- Duration if available.
+- Error if execution fails.
+
+Use expandable cards.
+
+Never expose:
+- Hidden chain-of-thought.
+- Internal system prompts.
+- Gemini API keys.
+- JWT tokens.
+- Sensitive user information.
+- Unnecessary internal tool arguments.
+
+Only show real tool events and results. Do not invent tool execution states.
+
+# 8. LIVE CART PANEL
+
+Create a polished live cart component.
+
+Integrate existing backend cart APIs.
+
+Features:
+- Dish name.
+- Restaurant name.
+- Quantity.
+- Increase/decrease quantity.
+- Remove item.
+- Item subtotal.
+- Delivery fee.
+- Grand total.
+- Empty cart state.
+- Loading state.
+- Error state.
+
+Use server-calculated prices.
+
+After an agent successfully adds or removes a dish:
+- Refresh cart data.
+- Update cart count.
+- Update totals.
+- Show a small success notification.
+
+Do not maintain a separate conflicting cart state.
+
+Use a centralized cart context or hook.
+
+# 9. RESTAURANT AND DISH RESULT CARDS
+
+When the agent finds restaurants or dishes, display structured cards where supported by actual response data.
+
+Restaurant card:
+- Restaurant name.
+- Cuisine.
+- Rating.
+- Price band.
+- Open/closed status.
+- Matching dishes if available.
+
+Dish card:
+- Dish name.
+- Price.
+- Veg/non-veg information.
+- Restaurant.
+- Allergen information when available.
+
+Use real backend data only.
+
+Do not invent food images, ratings, prices or availability.
+
+Use graceful image placeholders if image URLs are unavailable.
+
+# 10. ORDER PREVIEW AND CONFIRMATION
+
+Create a premium order confirmation panel.
+
+Display:
+- Restaurant.
+- Items.
+- Quantities.
+- Item prices.
+- Subtotal.
+- Delivery fee.
+- Final amount.
+
+Show:
+- Confirm order.
+- Cancel/Go back.
+
+The user must explicitly click the confirmation button.
+
+Respect the backend confirmation protocol.
+
+For high-value orders, require the additional explicit approval step.
+
+Never:
+- Place orders automatically.
+- Treat an LLM-generated tool call as user approval.
+- Invent confirmation IDs.
+- Modify prices in frontend.
+- Bypass backend safety checks.
+
+After a successful order, display the order confirmation and order details.
+
+# 11. AUTHENTICATION
+
+Reuse the existing login/register flow.
+
+Requirements:
+- Authenticated API requests.
+- JWT handling using existing project conventions.
+- Protected agent workspace.
+- Logout.
+- Unauthorized response handling.
+
+Do not weaken authentication or expose secrets.
+
+# 12. COMPONENT ARCHITECTURE
+
+Use JavaScript/JSX only.
+
+Suggested structure:
+
+Frontend/src/
+  components/
+    agent/
+      ParticleAgent.jsx
+      AgentWorkspace.jsx
+      AgentStatus.jsx
+      AgentChat.jsx
+      ChatMessage.jsx
+      MessageComposer.jsx
+      ToolTrace.jsx
+    cart/
+      CartPanel.jsx
+      CartItem.jsx
+      CartSummary.jsx
+    restaurant/
+      RestaurantCard.jsx
+      DishCard.jsx
+    orders/
+      OrderPreview.jsx
+      OrderConfirmation.jsx
+    layout/
+      Sidebar.jsx
+      Header.jsx
+  context/
+    AuthContext.jsx
+    CartContext.jsx
+  hooks/
+    useAgentChat.js
+    useCart.js
+  services/
+    api.js
+    agentService.js
+    cartService.js
+  pages/
+    AgentPage.jsx
+  App.jsx
+  main.jsx
+  style.css
+
+Adapt to the existing structure rather than forcing unnecessary restructuring.
+
+Use reusable components and centralized API handling.
+
+# 13. PERFORMANCE AND ACCESSIBILITY
+
+- Lazy-load heavy visual components where appropriate.
+- Avoid unnecessary React re-renders.
+- Clean up event listeners and WebGL resources.
+- Respect prefers-reduced-motion.
+- Provide keyboard accessibility.
+- Add accessible labels.
+- Ensure mobile responsiveness.
+- Handle network failures gracefully.
+
+# 14. ENGINEERING CONSTRAINTS
+
+- Existing React + Vite project.
+- JavaScript and JSX only.
+- No TypeScript.
+- No Docker.
+- No Prisma.
+- Do not rebuild the backend agent.
+- Do not modify original dataset files.
+- Do not expose secrets.
+- Do not push to GitHub.
+- Avoid unnecessary dependencies.
+
+# 15. TESTING
+
+Run:
+
+npm install (only if needed)
+npm run build
+
+Verify:
+- Particle Agent renders correctly.
+- Agent state changes reflect actual lifecycle events.
+- Chat API works with JWT.
+- Conversation ID is preserved.
+- Tool traces display real results.
+- Cart updates after agent operations.
+- Order preview is correct.
+- Explicit confirmation works.
+- Errors are displayed correctly.
+- Mobile layout works.
+- No TypeScript files are introduced.
+- No secrets are exposed.
+
+Do not claim streaming works unless real backend streaming is available.
+
+# 16. FINAL REPORT
+
+Provide:
+1. Frontend architecture.
+2. Particle Agent integration.
+3. JSX conversion details.
+4. Chat functionality.
+5. Streaming support status.
+6. Tool trace functionality.
+7. Live cart functionality.
+8. Order confirmation UI.
+9. API endpoints integrated.
+10. Build/test results.
+11. Files created and modified.
+12. Remaining limitations.
+
+Start with the audit. Then implement incrementally and test each major feature.
+
+Do not overwrite the existing application without understanding its current structure.

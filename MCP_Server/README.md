@@ -14,7 +14,7 @@ configuration and database session factory via direct Python imports
 
 | Tool | Auth | Mutates | Description |
 |---|---|---|---|
-| `search_restaurants` | optional* | no | Search/filter/sort/paginate restaurants; optional dish-level filters (diet, allergens, spice, max price) return matching dishes per restaurant. Returns dataset ids (`R001`). `prompt_injection_risk` flag preserved; descriptions are never returned. |
+| `search_restaurants` | optional* | no | Search/filter/sort/paginate restaurants; `query` matches restaurant name/city/cuisine **and dish names** — matching dishes are returned per restaurant as `matching_dishes` (with `dish_id`s usable in `add_to_cart`). Dish-level filters (diet, allergens, spice, max price) restrict dish matching further. Returns dataset ids (`R001`). `prompt_injection_risk` flag preserved; descriptions are never returned. |
 | `get_menu` | yes | no | Full menu for a restaurant (accepts `R001` or UUID) with per-dish `eligible`/`ineligible_reason` computed from the user's diet + declared allergens. |
 | `add_to_cart` | yes | yes | Add a dish (`D0001` or UUID) to the user's cart. Server-side pricing; closed restaurants, allergens and diet enforced (409 on conflict). |
 | `view_cart` | yes | no | Cart contents, per-restaurant subtotals, delivery fee, grand total, budget status and ETA estimate. |

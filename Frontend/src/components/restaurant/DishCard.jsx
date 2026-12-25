@@ -1,0 +1,64 @@
+import { useState } from 'react'
+import { addCartItem } from '../../services/cartService'
+import { useCart } from '../../context/CartContext'
+import Icon from '../ui/Icon'
+
+const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
+
+const VEG_LABEL = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
+
+// Dish card — used in menus and dish search. Prices come from the API;
+// "Add" hits the real cart endpoint and refreshes shared cart state.
+export default function DishCard({ dish, restaurantName, onAdded }) {
+  const { refresh } = useCart()
+  const [busy, setBusy] = useState(false)
+  const [added, setAdded] = useState(false)
+  const [error, setError] = useState('')
+
+  async function add() {
+    setBusy(true); setError(''); setAdded(false)
+    try {
+      await addCartItem(dish.id, 1)
+      await refresh()
+      setAdded(true)
+      onAdded?.()
+    } catch (e) {
+      setError(e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="dish-card">
+      <div className="dish-card-main">
+        <div className="dish-name">
+          {dish.name}
+          <span className={`veg-badge veg-${dish.veg_type}`}>{VEG_LABEL[dish.veg_type] || dish.veg_type}</span>
+          {dish.jain_friendly && <span className="jain-badge">Jain</span>}
+        </div>
+        <div className="dish-meta">
+          {restaurantName && <span>{restaurantName}</span>}
+          {dish.spice_level > 0 && (
+            <span className="spice" title={`Spice level ${dish.spice_level}`} aria-label={`Spice level ${dish.spice_level}`}>
+              {Array.from({ length: Math.min(dish.spice_level, 5) }, (_, i) => <i key={i} />)}
+            </span>
+          )}
+          {dish.prep_minutes != null && <span className="muted">{dish.prep_minutes} min</span>}
+          {dish.rating != null && <span className="rating">★ {Number(dish.rating).toFixed(1)}</span>}
+        </div>
+        {dish.allergens?.length > 0 && (
+          <div className="allergen-tag">Contains: {dish.allergens.join(', ')}</div>
+        )}
+        {dish.restaurant_is_open === false && <div className="closed-tag">Restaurant currently closed</div>}
+        {error && <div className="panel-error">{error}</div>}
+      </div>
+      <div className="dish-card-side">
+        <div className="dish-price">{inr(dish.price)}</div>
+        <button className="btn-primary btn-small" onClick={add} disabled={busy || dish.restaurant_is_open === false}>
+          {busy ? '…' : added ? <><Icon name="check" size={13} strokeWidth={2.6} /> Added</> : 'Add'}
+        </button>
+      </div>
+    </div>
+  )
+}

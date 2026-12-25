@@ -1,0 +1,201 @@
+"""Tool registry: exposes the eight existing MCP tools to Gemini.
+
+The agent never duplicates business logic — it invokes the SAME functions
+the MCP server registers (`foodpilot_mcp.tools.*`), with the authenticated
+user bound via the same contextvar mechanism the MCP middleware uses.
+
+Tool declarations are generated from the live FastMCP tool schemas so the
+model sees exactly what the server enforces. Arguments are validated with
+jsonschema before execution; `user_id` and any unknown argument are
+rejected by the schema itself (additionalProperties=false).
+"""
+
+import asyncio
+import json
+import logging
+import sys
+import uuid
+from functools import lru_cache
+from pathlib import Path
+
+import jsonschema
+from google.genai import types
+
+logger = logging.getLogger("foodpilot_agent.tools")
+
+# MCP_Server lives outside Backend/ — put it on sys.path lazily so the
+# backend app stays importable standalone (same trick as Evals/config.py).
+_MCP_SERVER_DIR = Path(__file__).resolve().parents[3] / "MCP_Server"
+if str(_MCP_SERVER_DIR) not in sys.path:
+    sys.path.insert(0, str(_MCP_SERVER_DIR))
+
+# Result payloads can be large (menus, carts) — cap what goes back to the
+# model to bound token usage while keeping the data faithful.
+_MAX_TOOL_RESULT_CHARS = 12000
+
+# Tools the model may NEVER call on its own — the orchestrator gates these.
+GATED_TOOLS = {"place_order", "cancel_order"}
+
+# Arguments the model may never supply — identity comes from the request.
+_FORBIDDEN_ARGS = {"user_id", "user", "uid", "customer_id"}
+
+
+def _ensure_mcp_importable() -> None:
+    try:
+        import foodpilot_mcp  # noqa: F401
+    except ImportError as exc:  # pragma: no cover - environment issue
+        raise RuntimeError(
+            "MCP_Server package not importable — is MCP_Server/ present?"
+        ) from exc
+
+
+@lru_cache(maxsize=1)
+def _mcp_tools() -> dict:
+    """Live MCP tool list: {name: (fn, inputSchema_dict)}."""
+    _ensure_mcp_importable()
+    from foodpilot_mcp.server import mcp
+    from foodpilot_mcp.tools import cart as cart_tools
+    from foodpilot_mcp.tools import discovery as discovery_tools
+    from foodpilot_mcp.tools import ordering as ordering_tools
+
+    fns = {
+        "search_restaurants": discovery_tools.search_restaurants,
+        "get_menu": discovery_tools.get_menu,
+        "add_to_cart": cart_tools.add_to_cart,
+        "view_cart": cart_tools.view_cart,
+        "preview_order": ordering_tools.preview_order,
+        "place_order": ordering_tools.place_order,
+        "track_order": ordering_tools.track_order,
+        "cancel_order": ordering_tools.cancel_order,
+    }
+    listed = asyncio.run(mcp.list_tools())
+    schemas = {t.name: t.inputSchema for t in listed}
+    return {name: (fns[name], schemas.get(name, {})) for name in fns}
+
+
+def _json_schema_to_genai(schema: dict) -> types.Schema:
+    """Convert a JSON-schema object to a google-genai Schema."""
+    type_map = {
+        "string": types.Type.STRING,
+        "integer": types.Type.INTEGER,
+        "number": types.Type.NUMBER,
+        "boolean": types.Type.BOOLEAN,
+        "array": types.Type.ARRAY,
+        "object": types.Type.OBJECT,
+    }
+
+    def convert(node: dict) -> types.Schema:
+        kwargs = {}
+        t = node.get("type")
+        if t in type_map:
+            kwargs["type"] = type_map[t]
+        if "description" in node:
+            kwargs["description"] = str(node["description"])[:500]
+        if "enum" in node:
+            kwargs["enum"] = node["enum"]
+        props = node.get("properties")
+        if props:
+            kwargs["properties"] = {
+                k: convert(v) for k, v in props.items() if isinstance(v, dict)
+            }
+        if node.get("required"):
+            kwargs["required"] = list(node["required"])
+        items = node.get("items")
+        if isinstance(items, dict):
+            kwargs["items"] = convert(items)
+        return types.Schema(**kwargs)
+
+    return convert(schema or {"type": "object", "properties": {}})
+
+
+@lru_cache(maxsize=1)
+def function_declarations() -> list[types.FunctionDeclaration]:
+    """Gemini function declarations built from the live MCP schemas."""
+    decls = []
+    for name, (_fn, schema) in _mcp_tools().items():
+        decls.append(types.FunctionDeclaration(
+            name=name,
+            description=(schema.get("description")
+                         or f"FoodPilot tool: {name}")[:500],
+            parameters=_json_schema_to_genai(schema),
+        ))
+    return decls
+
+
+def tool_schemas() -> dict[str, dict]:
+    """{tool_name: JSON input schema} for argument validation."""
+    return {name: schema for name, (_fn, schema) in _mcp_tools().items()}
+
+
+def validate_arguments(name: str, args: dict) -> list[str]:
+    """Validate model-produced arguments against the real tool schema.
+
+    Returns a list of human-readable violations (empty = valid). Identity
+    arguments are always rejected regardless of schema.
+    """
+    violations = []
+    for bad in _FORBIDDEN_ARGS:
+        if bad in args:
+            violations.append(f"forbidden argument '{bad}'")
+    schema = tool_schemas().get(name)
+    if schema is None:
+        return [f"unknown tool '{name}'"]
+    try:
+        jsonschema.validate(instance=args, schema=schema)
+    except jsonschema.ValidationError as exc:
+        violations.append(f"{exc.json_path}: {exc.message}")
+    return violations
+
+
+def execute_tool(name: str, args: dict, user) -> dict:
+    """Run an approved MCP tool as the authenticated user.
+
+    Binds the user through the same contextvar the MCP ASGI middleware
+    uses, then calls the real tool function. Returns a JSON-safe dict:
+    {"success": bool, "data"|"error": ...}.
+    """
+    tools = _mcp_tools()
+    entry = tools.get(name)
+    if entry is None:
+        return {"success": False, "error": {"code": "unknown_tool",
+                                             "message": f"Unknown tool '{name}'"}}
+    fn, _schema = entry
+
+    violations = validate_arguments(name, args)
+    if violations:
+        return {"success": False, "error": {
+            "code": "invalid_arguments",
+            "message": "Invalid tool arguments: " + "; ".join(violations),
+        }}
+
+    from foodpilot_mcp.context import set_current_user
+    set_current_user(user)
+    try:
+        result = fn(**args)
+    except TypeError as exc:
+        return {"success": False, "error": {
+            "code": "invalid_arguments", "message": f"Bad arguments: {exc}"}}
+    except Exception:
+        logger.exception("tool %s crashed", name)
+        return {"success": False, "error": {
+            "code": "internal_error", "message": "Tool execution failed"}}
+    finally:
+        set_current_user(None)
+
+    if not isinstance(result, dict):
+        result = {"success": True, "data": result}
+    # bound payload size sent back to the model
+    try:
+        blob = json.dumps(result, default=str)
+        if len(blob) > _MAX_TOOL_RESULT_CHARS:
+            result = {
+                "success": result.get("success", True),
+                "data": {"_truncated": True,
+                         "note": "Result truncated for brevity; use filters "
+                                 "or pagination for the full list.",
+                         "preview": blob[:_MAX_TOOL_RESULT_CHARS]},
+                "message": result.get("message"),
+            }
+    except (TypeError, ValueError):
+        pass
+    return result

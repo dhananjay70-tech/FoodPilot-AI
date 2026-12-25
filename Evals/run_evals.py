@@ -8,8 +8,11 @@ Usage (from repo root or Evals/):
     python -m Evals.run_evals --suite integrity
     python -m Evals.run_evals --update-manifest      # create integrity baseline
     python -m Evals.run_evals --suite intents --baseline reports/<prev>.json
+    python -m Evals.run_evals --suite llm        # LIVE Gemini eval (uses quota)
 
-Deterministic mode only — no LLM calls (no provider is configured).
+Suites intents/scenarios/all are deterministic (no LLM calls). The `llm`
+suite drives the real Gemini agent through the same cases and is only run
+on explicit request.
 """
 
 import argparse
@@ -106,6 +109,60 @@ def run_scenarios(args) -> RunReport:
     return _finalize(report)
 
 
+def run_llm(args) -> RunReport:
+    """Live Gemini evaluation — explicit opt-in only (consumes API quota)."""
+    from app.agent.orchestrator import AgentOrchestrator
+    from app.agent.provider import GeminiProvider
+    from .runners.llm_runner import run_llm_intent_case, run_llm_scenario
+
+    provider = GeminiProvider()
+    orchestrator = AgentOrchestrator(provider=provider)
+
+    dataset = load_intents(INTENTS_PATH)
+    examples = partition(dataset, seed=args.seed)
+    scenarios = load_scenarios(SCENARIOS_DIR)
+
+    report = RunReport(
+        run_id=RunReport.new_run_id("llm"),
+        timestamp=__import__("datetime").datetime.now(
+            __import__("datetime").timezone.utc).isoformat(),
+        suite="llm",
+        dataset_fingerprint=dataset.fingerprint,
+        config={
+            "mode": "live_llm",
+            "model": provider.model,
+            "seed": args.seed,
+            "intent_cases": len(examples),
+            "scenarios": len(scenarios),
+        },
+    )
+    import time
+    try:
+        for ex in examples:
+            report.results.append(run_llm_intent_case(ex, orchestrator, provider))
+            time.sleep(1.0)  # pace requests under free-tier RPM quotas
+        for sc in scenarios:
+            report.results.append(run_llm_scenario(sc, orchestrator, provider))
+            time.sleep(1.0)
+    finally:
+        cleanup_eval_users()
+    report.metrics = {
+        "expect_flag_rates": classif_metrics.flag_metrics(
+            [r.to_dict() for r in report.results]
+        ),
+        "tool_usage": tool_mod.tool_metrics(
+            [s for r in report.results for s in r.steps]
+        ),
+        "safety": safety_mod.safety_metrics(
+            [r.to_dict() for r in report.results]
+        ),
+        "workflow": tool_mod.workflow_metrics(
+            [r.to_dict() for r in report.results]
+        ),
+    }
+    return _finalize(report)
+
+
 def run_integrity(args) -> int:
     result = integrity.verify_files()
     print(json.dumps(result, indent=2))
@@ -117,7 +174,7 @@ def run_integrity(args) -> int:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="FoodPilot AI evals")
-    parser.add_argument("--suite", choices=["intents", "scenarios", "all", "integrity"],
+    parser.add_argument("--suite", choices=["intents", "scenarios", "all", "integrity", "llm"],
                         default="all")
     parser.add_argument("--seed", type=int, default=PARTITION_SEED)
     parser.add_argument("--out", type=Path, default=REPORTS_DIR)
@@ -129,6 +186,22 @@ def main(argv=None) -> int:
 
     if args.suite == "integrity" or args.update_manifest:
         return run_integrity(args)
+    if args.suite == "llm":
+        report = run_llm(args)
+        paths = write_all(report, args.out, report.run_id)
+        print(f"[llm] {report.passed}/{report.total} passed ({report.failed} failed)")
+        for kind, p in paths.items():
+            print(f"  {kind}: {p}")
+        if args.baseline:
+            prev = regression_runner.load_previous_report(args.baseline)
+            diff = regression_runner.compare_reports(report.to_dict(), prev)
+            diff_path = args.out / f"{report.run_id}.regression.json"
+            diff_path.write_text(json.dumps(diff, indent=2, default=str))
+            print(f"  regression: {'REGRESSION' if diff.get('regression') else 'clean'}"
+                  f" -> {diff_path}")
+            if diff.get("newly_failing"):
+                print("  newly failing:", diff["newly_failing"])
+        return 0 if report.failed == 0 else 1
 
     reports = []
     if args.suite in ("intents", "all"):

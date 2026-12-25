@@ -9,6 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import (
+    agent,
     auth,
     cart,
     dishes,
@@ -66,6 +67,7 @@ def create_app() -> FastAPI:
     app.include_router(dishes.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+    app.include_router(agent.router)
 
     @app.get("/", tags=["root"])
     def root() -> dict[str, str]:

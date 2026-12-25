@@ -89,9 +89,11 @@ def search_restaurants(
 ) -> dict:
     """Search restaurants (and optionally dishes within them).
 
-    Restaurant-level args map to SQL filters. Dish-level args (diet,
-    exclude_allergens, spice, max_price) find restaurants that have at
-    least one matching dish; matching dishes are included per restaurant.
+    `query` matches restaurant name/city/cuisine AND dish names — dishes
+    that match are returned per restaurant as `matching_dishes` (with
+    `dish_id`s usable in add_to_cart). Dish-level args (diet,
+    exclude_allergens, spice, max_price) restrict the dish matching
+    further. Matching dishes include per-user eligibility markers.
     """
     user = get_current_user()
     session: Session = SessionLocal()
@@ -103,6 +105,7 @@ def search_restaurants(
         )
 
         if not dish_filters:
+            cap = min(max(limit, 1), 50)
             items, total = restaurant_service.list_restaurants(
                 session,
                 q=query,
@@ -114,16 +117,63 @@ def search_restaurants(
                     "name", "name_desc", "rating", "rating_asc",
                     "price_band", "price_band_desc", "city",
                 ) else "name",
-                limit=min(max(limit, 1), 50),
+                limit=cap,
                 offset=0,
             )
+            by_id: dict[uuid.UUID, dict] = {}
+            for r in items:
+                brief = _restaurant_brief(r)
+                brief["matching_dishes"] = []
+                by_id[r.id] = {"restaurant": r, "brief": brief}
+
+            extra = 0
+            if query:
+                # `query` also matches dish names — without this, a
+                # dish-name search (e.g. "paneer biryani") returns nothing
+                # because restaurant fields don't contain dish names.
+                dishes, _ = dish_service.list_dishes(
+                    session, q=query, limit=_MAX_DISH_FILTER_ROWS
+                )
+                for d in dishes:
+                    r = d.restaurant
+                    if r is None:
+                        continue
+                    if city and city.lower() not in r.city.lower():
+                        continue
+                    if cuisine and cuisine.lower() not in r.cuisine.lower():
+                        continue
+                    if veg_only and d.veg_type != "veg":
+                        continue
+                    if min_rating is not None and (
+                        r.rating is None or float(r.rating) < min_rating
+                    ):
+                        continue
+                    entry = by_id.get(r.id)
+                    if entry is None:
+                        brief = _restaurant_brief(r)
+                        brief["matching_dishes"] = []
+                        entry = by_id[r.id] = {"restaurant": r, "brief": brief}
+                        extra += 1
+                    if len(entry["brief"]["matching_dishes"]) < 10:
+                        entry["brief"]["matching_dishes"].append(
+                            _dish_brief(d, *_dish_eligibility(d, user))
+                        )
+
+            merged = sorted(
+                by_id.values(),
+                key=lambda e: (
+                    -(float(e["restaurant"].rating)
+                      if e["restaurant"].rating is not None else 0),
+                    e["restaurant"].name,
+                ),
+            )[:cap]
             return ok(
                 data={
-                    "restaurants": [_restaurant_brief(r) for r in items],
-                    "total": total,
-                    "limit": min(max(limit, 1), 50),
+                    "restaurants": [e["brief"] for e in merged],
+                    "total": total + extra,
+                    "limit": cap,
                 },
-                message=f"Found {total} restaurant(s)",
+                message=f"Found {total + extra} restaurant(s)",
             )
 
         # Dish-level search: bounded dish query grouped by restaurant

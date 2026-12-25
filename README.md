@@ -14,7 +14,8 @@ persistence, and an evaluation suite.
 - Guardrails: diet/allergen/budget checks and prompt-injection detection
 - MCP server exposing 8 food-ordering tools to external AI assistants
 - Secure two-step order confirmation (single-use, expiring confirmation ids)
-- Conversational AI food ordering via an in-backend AI agent (planned)
+- Gemini-powered conversational food ordering agent (Phase 8)
+- React chat UI for the agent with explicit order confirmation
 - Automated evaluation framework covering intents, guardrails, workflows, and adversarial cases
 
 ## Technology stack
@@ -133,6 +134,43 @@ See `Backend/.env.example`:
 | `ETA_AVG_SPEED_KMH` | ETA travel speed assumption          |
 | `ETA_BUFFER_MINUTES`| ETA handling buffer                  |
 | `ETA_FALLBACK_TRAVEL_MINUTES` | ETA fallback travel time    |
+| `GEMINI_API_KEY`          | Gemini API key (secret, git-ignored) |
+| `GEMINI_MODEL`            | Gemini model (default `gemini-3.5-flash`) |
+| `GEMINI_TIMEOUT_SECONDS`  | Provider timeout (default 30) |
+| `AGENT_MAX_ITERATIONS`    | Max model/tool loop iterations (default 12) |
+| `AGENT_HISTORY_LIMIT`     | Conversation history cap (default 30) |
+
+## Running all services locally
+
+Three terminals (PowerShell). Ports verified against the actual config —
+the backend is **8000**, not 8001:
+
+```powershell
+# Terminal 1 — FastAPI backend  ->  http://localhost:8000  (/docs for Swagger)
+cd Backend
+.\venv\Scripts\Activate.ps1
+uvicorn app.main:app --reload --port 8000
+
+# Terminal 2 — MCP server  ->  http://127.0.0.1:8100/mcp
+cd MCP_Server
+..\Backend\venv\Scripts\python -m foodpilot_mcp.server
+
+# Terminal 3 — React frontend  ->  http://localhost:5173
+cd Frontend
+npm run dev
+```
+
+| Service  | URL                              | Notes                                   |
+| -------- | -------------------------------- | --------------------------------------- |
+| Frontend | http://localhost:5173            | calls the backend directly (CORS)       |
+| Backend  | http://localhost:8000            | `/docs`, `/health`, `/health/db`        |
+| MCP      | http://127.0.0.1:8100/mcp        | Streamable HTTP, Bearer JWT required    |
+
+The agent (`POST /api/v1/agent/chat`) imports the same MCP tool functions
+directly — the standalone MCP server on :8100 is for external MCP clients
+and the evals harness; the frontend never talks to it. First run only:
+`cd Backend; .\venv\Scripts\python -m app.seed.dataset_import` seeds the
+dataset (idempotent — safe to re-run).
 
 ## Running the backend
 
@@ -155,8 +193,10 @@ cd Frontend
 npm run dev
 ```
 
-The Vite dev server runs at <http://localhost:5173> and proxies `/api/*`
-requests to the FastAPI backend at `http://localhost:8000`.
+The Vite dev server runs at <http://localhost:5173>. The frontend calls the
+backend directly at `http://localhost:8000` (absolute URL in
+`src/services/api.js`, allowed via CORS `FRONTEND_URL`); a `/api` proxy to
+the backend also exists in `vite.config.js` but is unused by the app.
 
 ## Testing
 
@@ -183,6 +223,31 @@ cd MCP_Server
 
 Listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8100`), Streamable HTTP
 transport at `/mcp`, Bearer JWT required (see `MCP_Server/README.md`).
+
+## AI agent (Phase 8)
+
+The backend hosts a Gemini-powered chat agent at `POST /api/v1/agent/chat`
+(Bearer JWT — including eval tokens). It calls the same eight MCP tools the
+external server exposes, with the request user's identity — the model can
+never act as another user, invent ids/prices, or place/cancel orders without
+explicit user approval (`confirm_order` or an approval phrase; >₹2000 orders
+keep the two-step high-value ack). Provider status: `GET /api/v1/agent/status`.
+The React frontend (`Frontend/`) is a chat UI — sign in, chat, confirm orders.
+Full details: `Backend/README.md` § Gemini agent.
+
+## Evaluation
+
+```powershell
+# deterministic suites (no API cost)
+Backend\venv\Scripts\python -m Evals.run_evals --suite all
+
+# LIVE Gemini agent evaluation (consumes API quota, explicit opt-in)
+Backend\venv\Scripts\python -m Evals.run_evals --suite llm
+```
+
+The `llm` suite drives the real agent through all 40 intent cases and 23
+scenarios and writes separate reports to `Evals/reports/` (see
+`Evals/README.md`).
 
 ## Database
 

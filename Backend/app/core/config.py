@@ -37,5 +37,11 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.5-flash"
     gemini_timeout_seconds: float = 30.0
 
+    # Agent settings
+    agent_max_iterations: int = 12
+    agent_max_output_tokens: int = 2048
+    agent_history_limit: int = 30
+    agent_conversation_ttl_seconds: int = 3600
+
 
 settings = Settings()

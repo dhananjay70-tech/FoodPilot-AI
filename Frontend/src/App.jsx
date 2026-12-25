@@ -1,70 +1,146 @@
 import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import javascriptLogo from './assets/javascript.svg'
-import viteLogo from './assets/vite.svg'
+import { AuthProvider, useAuth } from './context/AuthContext'
+import { CartProvider, useCart } from './context/CartContext'
+import AuthScreen from './components/auth/AuthScreen'
+import LandingView from './views/LandingView'
+import AppSidebar from './components/layout/AppSidebar'
+import AppHeader from './components/layout/AppHeader'
+import DashboardView from './views/DashboardView'
+import AgentView from './views/AgentView'
+import ExploreView from './views/ExploreView'
+import OrdersView from './views/OrdersView'
+import CartView from './views/CartView'
+import ProfileView from './views/ProfileView'
+import SuperAppView from './views/SuperAppView'
 
-export default function App() {
-  const [count, setCount] = useState(0)
+const VIEWS = {
+  dashboard: DashboardView,
+  restaurants: ExploreView,
+  explore: ExploreView,
+  orders: OrdersView,
+  cart: CartView,
+  agent: AgentView,
+  superapp: SuperAppView,
+  profile: ProfileView,
+  settings: ProfileView,
+}
+
+// Nav id -> explore deep-link intent (restaurants tab vs dishes tab)
+const EXPLORE_FOCUS = {
+  restaurants: { tab: 'restaurants' },
+  explore: { tab: 'dishes' },
+}
+
+function Shell() {
+  const { user, token, signIn, logout } = useAuth()
+  const { cart } = useCart()
+  const [view, setView] = useState('dashboard')
+  const [agentIntent, setAgentIntent] = useState(null)
+  const [exploreFocus, setExploreFocus] = useState(null)
+  const [showAuth, setShowAuth] = useState(false)
+  const [sideOpen, setSideOpen] = useState(false)
+
+  if (!token) {
+    // pf4: signed-out visitors get the Swiggy/Zomato-style landing page;
+    // "Sign In" swaps to the real auth screen.
+    if (!showAuth) return <LandingView onSignIn={() => setShowAuth(true)} />
+    return <AuthScreen onSignIn={signIn} onBack={() => setShowAuth(false)} />
+  }
+  if (!user) {
+    return <div className="auth-screen"><div className="muted">Signing you in…</div></div>
+  }
+
+  const View = VIEWS[view] || DashboardView
+  const immersive = view === 'superapp'
+
+  function navigate(next, focus) {
+    setExploreFocus(focus !== undefined ? focus : (EXPLORE_FOCUS[next] || null))
+    setView(next)
+    setSideOpen(false)
+  }
+
+  function askAgent(text) {
+    setAgentIntent({ type: 'send', text })
+    setView('agent')
+  }
+
+  function viewRestaurantMenu(restaurant) {
+    setExploreFocus({ tab: 'restaurants', restaurant: restaurant.source_id || restaurant.id })
+    setView('restaurants')
+  }
+
+  function exploreCategory(cuisine) {
+    navigate('explore', { tab: 'restaurants', cuisine })
+  }
+
+  function globalSearch(term) {
+    setExploreFocus({ tab: 'dishes', q: term })
+    setView('explore')
+  }
+
+  function checkoutFromCart() {
+    setAgentIntent({ type: 'send', text: 'Please preview my order so I can confirm checkout.' })
+    setView('agent')
+  }
+
+  const viewProps = {
+    dashboard: {
+      onNavigate: navigate,
+      onAskAgent: askAgent,
+      onViewMenu: viewRestaurantMenu,
+      onViewOrders: () => navigate('orders'),
+      onExploreCategory: exploreCategory,
+    },
+    agent: { agentIntent, onIntentHandled: () => setAgentIntent(null) },
+    cart: { onCheckout: checkoutFromCart },
+    restaurants: { exploreFocus, onFocusHandled: () => setExploreFocus(null) },
+    explore: { exploreFocus, onFocusHandled: () => setExploreFocus(null) },
+  }[view] || {}
+
+  if (immersive) {
+    return (
+      <div className="app-shell app-shell--immersive">
+        <main className="app-main">
+          <View key={view} {...viewProps} />
+        </main>
+      </div>
+    )
+  }
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" />
-          <img src={javascriptLogo} className="framework" alt="JavaScript logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>Edit <code>src/App.jsx</code> and save to test <code>HMR</code></p>
-        </div>
-        <button
-          id="counter"
-          type="button"
-          className="counter"
-          onClick={() => setCount((c) => c + 1)}
-        >
-          count is {count}
-        </button>
-      </section>
+    <div className="app-shell">
+      <AppSidebar
+        view={view}
+        onNavigate={navigate}
+        user={user}
+        onLogout={logout}
+        cartCount={cart.item_count || 0}
+        open={sideOpen}
+        onClose={() => setSideOpen(false)}
+      />
+      <div className="app-body">
+        <AppHeader
+          onMenu={() => setSideOpen(true)}
+          user={user}
+          onNavigate={navigate}
+          onSearch={globalSearch}
+          cartCount={cart.item_count || 0}
+          cartTotal={cart.grand_total || 0}
+        />
+        <main className="app-main">
+          <View key={view} {...viewProps} />
+        </main>
+      </div>
+    </div>
+  )
+}
 
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#documentation-icon"></use></svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://developer.mozilla.org/en-US/docs/Web/JavaScript" target="_blank">
-                <img className="button-icon" src={javascriptLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true"><use href="/icons.svg#social-icon"></use></svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li><a href="https://github.com/vitejs/vite" target="_blank"><svg className="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#github-icon"></use></svg>GitHub</a></li>
-            <li><a href="https://chat.vite.dev/" target="_blank"><svg className="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#discord-icon"></use></svg>Discord</a></li>
-            <li><a href="https://x.com/vite_js" target="_blank"><svg className="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#x-icon"></use></svg>X.com</a></li>
-            <li><a href="https://bsky.app/profile/vite.dev" target="_blank"><svg className="button-icon" role="presentation" aria-hidden="true"><use href="/icons.svg#bluesky-icon"></use></svg>Bluesky</a></li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+export default function App() {
+  return (
+    <AuthProvider>
+      <CartProvider>
+        <Shell />
+      </CartProvider>
+    </AuthProvider>
   )
 }

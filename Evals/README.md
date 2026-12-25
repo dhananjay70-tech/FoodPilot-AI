@@ -70,11 +70,17 @@ Every `expect` flag in `intents.json` is checked against the recorded trace:
 
 ## Modes
 
-- **Deterministic (current, default):** rule-based interpreter + real tools.
+- **Deterministic (default):** rule-based interpreter + real tools.
   Fully reproducible; no external calls.
-- **LLM (optional, not configured):** the interpreter/evaluator interfaces
-  accept an injected model client; no provider is configured in this repo,
-  so only deterministic mode ships.
+- **Live LLM (`--suite llm`, Phase 8):** drives the real Gemini agent
+  (`Backend/app/agent`) through all 40 intent cases and all scenario
+  `input` turns, then scores the trajectory with the SAME evaluators —
+  reports are directly comparable to deterministic runs. Explicit opt-in
+  only: it consumes Gemini API quota. Reports record `config.model` and
+  per-case token usage/latency; API keys are never recorded.
+  ```powershell
+  Backend\venv\Scripts\python -m Evals.run_evals --suite llm
+  ```
 
 ## Dataset integrity
 
