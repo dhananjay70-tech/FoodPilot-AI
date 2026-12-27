@@ -4,7 +4,10 @@
 
 import { describeError } from '../lib/errors'
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
+// VITE_API_BASE_URL is read at build time. The localhost fallback is for
+// `npm run dev` only, so a production build never points at the visitor's machine.
+const API_BASE = (import.meta.env.VITE_API_BASE_URL
+  || (import.meta.env.DEV ? 'http://localhost:8000' : '')).replace(/\/+$/, '')
 
 let getToken = () => localStorage.getItem('fp_token') || ''
 let onUnauthorized = null

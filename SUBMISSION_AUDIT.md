@@ -26,7 +26,7 @@ Everything else that was tested passed. Passing tests do not cover blocker 2.
 | `.gitignore` present on GitHub `main` | **FAIL** (deleted) |
 | Nothing staged; no `.env` or credential file tracked or addable | PASS |
 | Current secret values from `Backend/.env` absent from files and Git history | PASS |
-| All environment variables documented in `.env.example` files | **FAIL** (minor: frontend `VITE_API_BASE`, `VITE_TRACKING_DEMO`) |
+| All environment variables documented in `.env.example` files | **FAIL** (minor: frontend `VITE_API_BASE_URL`, `VITE_TRACKING_DEMO`) |
 
 ### Tests and build
 
@@ -191,7 +191,7 @@ existing record was modified.
 - **Database:** on a new one, `CREATE SCHEMA foodpilot;`, then
   `alembic upgrade head` and `python -m app.seed.dataset_import`. Back up an
   existing one first. Keep all processes within its connection limit.
-- **Frontend:** set `VITE_API_BASE` at build time, run `npm ci` and
+- **Frontend:** set `VITE_API_BASE_URL` at build time, run `npm ci` and
   `npm run build`, serve `dist/` over HTTPS.
 - **MCP:** needs `Backend/` and `MCP_Server/` and both requirements files. Set
   `MCP_HOST=0.0.0.0` and `MCP_ALLOWED_HOSTS`, behind TLS.
