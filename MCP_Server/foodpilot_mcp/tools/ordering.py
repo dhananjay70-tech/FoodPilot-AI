@@ -90,6 +90,9 @@ def preview_order() -> dict:
                 "Closed restaurant(s) in cart: " + ", ".join(sorted(set(closed)))
             )
 
+        if payload.get("delivery_error"):
+            warnings.append(payload["delivery_error"])
+
         total = Decimal(str(payload["grand_total"]))
         raw_token, record = confirmation_service.create_confirmation(
             session,

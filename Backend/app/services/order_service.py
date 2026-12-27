@@ -31,11 +31,8 @@ from app.models.order import Order, OrderItem
 from app.models.restaurant import Dish, Restaurant
 from app.models.tracking import OrderTracking
 from app.models.user import User
-from app.services import cart_service, coupon_service
-<<<<<<< Updated upstream
+from app.services import cart_service, coupon_service, location_service
 from app.services.eta_service import profile_coordinates
-=======
->>>>>>> Stashed changes
 
 
 class OrderError(Exception):
@@ -76,6 +73,7 @@ def place_order(session: Session, user: User,
     closed_restaurants = set()
     allergen_conflicts: set[str] = set()
     diet_violations: set[str] = set()
+    delivery_problems: set[str] = set()
     profile = user.profile
     user_allergens = profile.allergens if profile else None
     user_diet = profile.diet if profile else None
@@ -86,6 +84,10 @@ def place_order(session: Session, user: User,
         rest = dish.restaurant
         if rest is not None and not rest.is_open:
             closed_restaurants.add(rest.name)
+        if rest is not None:
+            problem = location_service.delivery_problem(rest, profile)
+            if problem:
+                delivery_problems.add(problem)
         allergen_conflicts.update(
             allergen_rules.conflicting_allergens(dish.allergens, user_allergens)
         )
@@ -111,6 +113,8 @@ def place_order(session: Session, user: User,
             f"'{user_diet}': " + ", ".join(sorted(diet_violations)),
             status_code=409,
         )
+    if delivery_problems:
+        raise OrderError(" ".join(sorted(delivery_problems)), status_code=409)
 
     # Re-price server-side and build order items
     order_items_subtotal = Decimal("0")

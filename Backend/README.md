@@ -394,7 +394,6 @@ runtime are copied to `Frontend/public/vad/` by the Vite config. The microphone
 needs HTTPS or localhost.
 
 Frontend helper tests: `cd Frontend && node --test tests/*.test.js`.
-<<<<<<< Updated upstream
 
 ## Order tracking
 
@@ -427,5 +426,3 @@ The page has a simulated preview (development builds, or a frontend built with
 
 Run `alembic upgrade head` to create the `order_tracking` and `order_riders`
 tables.
-=======
->>>>>>> Stashed changes

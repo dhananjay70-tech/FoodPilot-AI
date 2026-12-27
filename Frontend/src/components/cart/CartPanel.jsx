@@ -27,6 +27,7 @@ export default function CartPanel({ onCheckout, checkoutLabel, checkoutHint }) {
       </div>
 
       {error && <div className="panel-error">{error}</div>}
+      {cart.delivery_error && <div className="panel-error">{cart.delivery_error}</div>}
       {loading && cart.items.length === 0 && <div className="muted">Loading cart…</div>}
 
       {!loading && cart.items.length === 0 && !error && (

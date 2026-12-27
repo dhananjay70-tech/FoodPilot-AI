@@ -48,15 +48,12 @@ class Settings(BaseSettings):
     eta_buffer_minutes: int = 10
     eta_fallback_travel_minutes: int = 20
 
-<<<<<<< Updated upstream
     # Order tracking. Comma-separated user ids who may assign delivery partners,
     # send rider positions and move orders forward. Empty: nobody.
     delivery_admin_user_ids: str = ""
     osrm_base_url: str = "https://router.project-osrm.org"
     osrm_timeout_seconds: float = 5.0
 
-=======
->>>>>>> Stashed changes
     # Primary LLM provider
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash"

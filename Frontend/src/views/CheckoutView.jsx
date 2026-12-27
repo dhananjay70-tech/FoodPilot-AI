@@ -250,14 +250,16 @@ export default function CheckoutView({ onDone, onTrackOrder, onContinue }) {
         </p>
       </section>
 
-      {placeError && <div className="panel-error co-place-error">{placeError}</div>}
+      {(placeError || cart.delivery_error) && (
+        <div className="panel-error co-place-error">{placeError || cart.delivery_error}</div>
+      )}
 
       <div className="co-place">
         <div className="co-place-total">
           <span className="muted">{cart.item_count} item{cart.item_count === 1 ? '' : 's'}</span>
           <strong>{inr(cart.grand_total)}</strong>
         </div>
-        <button className="btn-primary btn-large" onClick={placeOrder} disabled={placing}>
+        <button className="btn-primary btn-large" onClick={placeOrder} disabled={placing || Boolean(cart.delivery_error)}>
           {placing ? 'Placing order…' : `Place order · ${inr(cart.grand_total)}`}
         </button>
       </div>

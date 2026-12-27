@@ -1,12 +1,8 @@
 import { api } from './api'
 
-// cities that have restaurants, with counts
-export function listCities() {
-  return api('/api/v1/location/cities')
-}
-
-export function nearestCity(lat, lon) {
-  return api('/api/v1/location/nearest', { method: 'POST', body: { lat, lon } })
+// cities that have restaurants, with counts; `q` returns search suggestions
+export function listCities(q) {
+  return api(`/api/v1/location/cities${q ? `?${new URLSearchParams({ q })}` : ''}`)
 }
 
 export function estimateRestaurantEta(idOrSourceId, lat, lon) {

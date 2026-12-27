@@ -22,12 +22,12 @@ function haversineKm(aLat, aLon, bLat, bLon) {
   return 2 * R * Math.asin(Math.sqrt(h))
 }
 
-// pf5 top header — location picker (GPS/manual, real profile fields),
+// pf5 top header — location picker (delivery city, real profile fields),
 // global search (routes into Explore), budget chip, real order
 // notifications, nearest-restaurant ETA, and the live cart pill.
 export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCount, cartTotal }) {
   const profile = user?.profile || {}
-  const { location, gps } = useLocation()
+  const { location } = useLocation()
   const [pickerOpen, setPickerOpen] = useState(false)
   const closePicker = useCallback(() => setPickerOpen(false), [])
   const [q, setQ] = useState('')
@@ -106,9 +106,7 @@ export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCoun
   }
 
   const activeCount = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length
-  const locationLabel = gps.status === 'detecting' && !location.label
-    ? 'Detecting…'
-    : location.locality || location.city || profile.city || 'Set location'
+  const locationLabel = location.locality || location.city || profile.city || 'Set location'
 
   return (
     <header className="app-header">

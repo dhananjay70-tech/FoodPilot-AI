@@ -204,6 +204,7 @@ export default function RestaurantMenuView({ restaurant, onBack, onCheckout }) {
     )
   }
 
+  const outOfArea = Boolean(location.city && restaurant.city && restaurant.city !== location.city)
   const priceLabel = restaurant.price_band ? '₹'.repeat(Math.min(Math.max(restaurant.price_band, 1), 4)) : null
   const thisRestaurantSubtotal = cart.restaurant_subtotals?.find(
     (s) => s.restaurant_id === restaurant.id || s.restaurant_name === restaurant.name,
@@ -241,6 +242,13 @@ export default function RestaurantMenuView({ restaurant, onBack, onCheckout }) {
           {restaurant.description && <p className="rmv2-hero-desc">{restaurant.description}</p>}
         </div>
       </header>
+
+      {outOfArea && (
+        <div className="panel-error" role="status">
+          {restaurant.name} is in {restaurant.city} and does not deliver to {location.city}.
+          Change your delivery location to order from it.
+        </div>
+      )}
 
       <div className="rmv2-search">
         <Icon name="search" size={15} />
@@ -292,7 +300,7 @@ export default function RestaurantMenuView({ restaurant, onBack, onCheckout }) {
                 {s.label} <span className="muted">({s.items.length})</span>
               </h3>
               <div className="rmv2-dish-grid">
-                {s.items.map((d) => <DishCard key={d.id} dish={d} />)}
+                {s.items.map((d) => <DishCard key={d.id} dish={d} unavailable={outOfArea} />)}
               </div>
             </section>
           ))}

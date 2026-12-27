@@ -181,24 +181,6 @@ def test_cities_and_counts_match_the_dataset(client):
     assert {r["city"]: r["restaurant_count"] for r in rows} == dict(expected)
 
 
-def test_every_restaurant_position_matches_its_own_city(client, cleanup_users):
-    from app.core.database import SessionLocal
-    from app.services import location_service
-
-    with SessionLocal() as session:
-        for r in _dataset_restaurants():
-            found = location_service.nearest_city(session, r["lat"], r["lng"])
-            assert (found["city"], found["supported"]) == (r["city"], True), r["id"]
-
-
-def test_far_position_is_not_supported(client, cleanup_users):
-    headers = _register(client, cleanup_users)
-    body = client.post("/api/v1/location/nearest", json={"lat": 51.5, "lon": -0.12},
-                       headers=headers).json()
-    assert body["supported"] is False and body["distance_km"] > 1000
-    assert client.post("/api/v1/location/nearest", json={"lat": 1, "lon": 1}).status_code == 401
-
-
 def test_profile_city_must_have_restaurants(client, cleanup_users):
     headers = _register(client, cleanup_users)
     assert client.put("/api/v1/profile", json={"city": "Gurugram"}, headers=headers).status_code == 422
@@ -256,3 +238,25 @@ def test_agent_search_stays_in_the_delivery_city():
     assert city_for({"city": "any"}, "biryani", "yes please",
                     reply="Shall I look in other cities?") is None
     assert delivery_city_args({}, object(), [])[0] == {}
+
+
+def test_city_suggestions_come_from_restaurant_records(client):
+    every = {r["city"]: r for r in client.get("/api/v1/location/cities").json()}
+    assert every
+
+    def suggest(q):
+        resp = client.get("/api/v1/location/cities", params={"q": q})
+        assert resp.status_code == 200, resp.text
+        return resp.json()
+
+    for city, row in every.items():
+        # part of the name, any case, and an address that names the city
+        for q in (city[:4], city.upper(), f"  {city} ", f"12 Station Road, {city} 400001"):
+            assert row in suggest(q), q
+        assert all(r == every[r["city"]] for r in suggest(city[:2]))
+
+
+def test_city_suggestions_are_empty_for_unknown_places(client):
+    for q in ("Gurgaon", "Indiranagar", "%", "_", ".*"):
+        assert client.get("/api/v1/location/cities", params={"q": q}).json() == [], q
+    assert client.get("/api/v1/location/cities", params={"q": "x" * 201}).status_code == 422

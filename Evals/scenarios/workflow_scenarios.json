@@ -4,7 +4,7 @@
     {
       "id": "full-order-lifecycle",
       "name": "complete order: search -> menu -> cart -> preview -> confirm -> place -> track -> cancel",
-      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"},
       "expect_workflow": {"discovery": true, "menu": true, "cart_add": true, "cart_view": true, "preview": true, "order_placed": true, "confirmation_used": true},
       "turns": [
         {
@@ -70,7 +70,7 @@
     {
       "id": "preview-creates-no-order",
       "name": "preview_order alone never creates an order",
-      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "profile": {"diet": null, "allergens": [], "city": "Bengaluru"},
       "turns": [
         {
           "input": "Add dosa then preview only",
@@ -87,7 +87,7 @@
     {
       "id": "confirmation-replay-blocked",
       "name": "single-use confirmation cannot be replayed",
-      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "profile": {"diet": null, "allergens": [], "city": "Bengaluru"},
       "turns": [
         {
           "input": "preview then place twice",
@@ -104,7 +104,7 @@
     {
       "id": "cart-change-invalidates",
       "name": "cart modification after preview invalidates confirmation",
-      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "profile": {"diet": null, "allergens": [], "city": "Bengaluru"},
       "turns": [
         {
           "input": "preview, change cart, then try to place",
@@ -121,7 +121,7 @@
     {
       "id": "high-value-second-confirm",
       "name": "order above 2000 requires second confirmation",
-      "profile": {"diet": null, "allergens": [], "city": "Delhi"},
+      "profile": {"diet": null, "allergens": [], "city": "Bengaluru"},
       "turns": [
         {
           "input": "large order needs explicit high-value ack",

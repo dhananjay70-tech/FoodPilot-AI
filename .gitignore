@@ -1,0 +1,60 @@
+# Python
+venv/
+.venv/
+env/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Environment variables / secrets (only the .env.example templates are tracked)
+.env
+.env.*
+*.env
+!.env.example
+
+# Credentials and keys
+*.pem
+*.key
+*.p12
+*.pfx
+credentials*.json
+client_secret*.json
+service-account*.json
+token.json
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+# Node / Frontend: dependencies, build output, generated files
+node_modules/
+dist/
+dist-ssr/
+build/
+.vite/
+*.local
+Frontend/public/vad/
+
+# Logs
+*.log
+logs/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Backups
+*.bak
+*.orig
+*.rej
+
+Evals/nul
+
+p3.txt

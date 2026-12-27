@@ -2,6 +2,7 @@ import sys
 from logging.config import fileConfig
 from pathlib import Path
 
+from sqlalchemy import create_engine
 from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
@@ -14,6 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.core.config import settings  # noqa: E402
 from app.core.database import Base  # noqa: E402
+from app.core.db_url import engine_args  # noqa: E402
 import app.models  # noqa: E402,F401  (register all models on Base.metadata)
 
 # this is the Alembic Config object, which provides
@@ -94,11 +96,15 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
-    connectable = engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
-        poolclass=pool.NullPool,
-    )
+    if settings.database_url:
+        url, connect_args = engine_args(settings.database_url)
+        connectable = create_engine(url, connect_args=connect_args, poolclass=pool.NullPool)
+    else:
+        connectable = engine_from_config(
+            config.get_section(config.config_ini_section, {}),
+            prefix="sqlalchemy.",
+            poolclass=pool.NullPool,
+        )
 
     with connectable.connect() as connection:
         context.configure(

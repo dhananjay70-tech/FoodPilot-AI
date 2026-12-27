@@ -17,10 +17,7 @@
   },
   "dependencies": {
     "@ricky0123/vad-web": "^0.0.31",
-<<<<<<< Updated upstream
     "leaflet": "^1.9.4",
-=======
->>>>>>> Stashed changes
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

@@ -10,7 +10,7 @@ const VEG_LABEL = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
 
 // Dish card — used in menus and dish search. Prices come from the API;
 // "Add" hits the real cart endpoint and refreshes shared cart state.
-export default function DishCard({ dish, restaurantName, onAdded }) {
+export default function DishCard({ dish, restaurantName, onAdded, unavailable = false }) {
   const { refresh } = useCart()
   const [busy, setBusy] = useState(false)
   const [added, setAdded] = useState(false)
@@ -57,7 +57,7 @@ export default function DishCard({ dish, restaurantName, onAdded }) {
       <div className="dish-card-side">
         <FavoriteButton kind="dishes" id={dish.id} name={dish.name} />
         <div className="dish-price">{inr(dish.price)}</div>
-        <button className="btn-primary btn-small" onClick={add} disabled={busy || dish.restaurant_is_open === false}>
+        <button className="btn-primary btn-small" onClick={add} disabled={busy || unavailable || dish.restaurant_is_open === false}>
           {busy ? '…' : added ? <><Icon name="check" size={13} strokeWidth={2.6} /> Added</> : 'Add'}
         </button>
       </div>

@@ -6,6 +6,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.core.config import settings
+from app.core.db_url import engine_args
 
 
 class Base(DeclarativeBase):
@@ -19,11 +20,17 @@ class DatabaseUnavailableError(RuntimeError):
 def _build_engine() -> Engine | None:
     if not settings.database_url:
         return None
+    url, connect_args = engine_args(settings.database_url)
+    # Supabase's session pooler allows 15 connections in total, shared by every
+    # process: at most 7 here keeps the backend and MCP server within it. Extra
+    # requests wait up to pool_timeout for a free connection.
     return create_engine(
-        settings.database_url,
+        url,
+        connect_args=connect_args,
         pool_pre_ping=True,
-        pool_size=5,
-        max_overflow=10,
+        pool_size=3,
+        max_overflow=4,
+        pool_timeout=30,
     )
 
 

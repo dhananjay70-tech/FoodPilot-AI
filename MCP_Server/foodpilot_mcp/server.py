@@ -16,6 +16,7 @@ import logging
 
 import uvicorn
 from mcp.server.fastmcp import FastMCP
+from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import Route
 from starlette.responses import JSONResponse
 
@@ -27,7 +28,25 @@ from .tools import ordering as ordering_tools
 
 logger = logging.getLogger("foodpilot_mcp")
 
-mcp = FastMCP("FoodPilot AI")
+
+def transport_security(
+    hosts: tuple[str, ...] = config.allowed_hosts,
+    origins: tuple[str, ...] = config.allowed_origins,
+) -> TransportSecuritySettings:
+    """DNS-rebinding protection stays on: localhost plus the listed names.
+
+    A name matches the Host header exactly, so list it as clients send it
+    (`mcp.example.com`, or `mcp.example.com:*` for any port).
+    """
+    local = ("127.0.0.1", "localhost", "[::1]")
+    return TransportSecuritySettings(
+        enable_dns_rebinding_protection=True,
+        allowed_hosts=[f"{name}:*" for name in local] + list(hosts),
+        allowed_origins=[f"http://{name}:*" for name in local] + list(origins),
+    )
+
+
+mcp = FastMCP("FoodPilot AI", transport_security=transport_security())
 
 # --- Register the 8 tools (contract: search_restaurants, get_menu,
 # add_to_cart, view_cart, preview_order, place_order, track_order,

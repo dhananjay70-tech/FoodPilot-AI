@@ -3,6 +3,10 @@
 import asyncio
 
 import pytest
+from mcp.server.transport_security import TransportSecurityMiddleware
+from starlette.requests import Request
+
+from foodpilot_mcp.server import transport_security
 
 EXPECTED_TOOLS = {
     "search_restaurants",
@@ -44,6 +48,35 @@ def test_input_schemas_valid(registered_tools):
 def test_place_order_requires_confirmation_id(registered_tools):
     schema = registered_tools["place_order"].inputSchema
     assert "confirmation_id" in schema.get("required", [])
+
+
+def _status(settings, host, origin=None):
+    """Status the SDK's Host/Origin check answers with; None means accepted."""
+    headers = [(b"host", host.encode()), (b"content-type", b"application/json")]
+    if origin:
+        headers.append((b"origin", origin.encode()))
+    request = Request({"type": "http", "method": "POST", "headers": headers})
+    response = asyncio.run(
+        TransportSecurityMiddleware(settings).validate_request(request, is_post=True))
+    return response.status_code if response else None
+
+
+def test_only_localhost_is_accepted_by_default():
+    settings = transport_security(hosts=(), origins=())
+    assert _status(settings, "localhost:8100") is None
+    assert _status(settings, "127.0.0.1:8100") is None
+    assert _status(settings, "mcp.example.com") == 421
+
+
+def test_listed_public_host_and_origin_are_accepted():
+    settings = transport_security(
+        hosts=("mcp.example.com",), origins=("https://app.example.com",))
+    assert _status(settings, "mcp.example.com") is None
+    assert _status(settings, "localhost:8100") is None
+    assert _status(settings, "mcp.example.com", "https://app.example.com") is None
+    assert _status(settings, "evil.example") == 421
+    assert _status(settings, "mcp.example.com.evil.example") == 421
+    assert _status(settings, "mcp.example.com", "https://evil.example") == 403
 
 
 def test_no_user_id_arguments(registered_tools):

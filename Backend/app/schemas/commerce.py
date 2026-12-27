@@ -154,6 +154,7 @@ class CartOut(BaseModel):
     discount_amount: Decimal = Decimal("0")
     coupon: dict | None = None  # {code, description}
     coupon_error: str | None = None
+    delivery_error: str | None = None
     grand_total: Decimal
     item_count: int
     budget: Decimal | None = None

@@ -1,11 +1,11 @@
 """Location helpers.
 
-`/cities` and `/nearest` come from the restaurant records and are what the
-delivery-location picker uses. `/search` and `/reverse` call Nominatim.
+`/cities` comes from the restaurant records and is what the delivery-location
+picker uses. `/search` and `/reverse` call Nominatim.
 """
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -72,31 +72,14 @@ class CityOut(BaseModel):
     open_count: int
 
 
-class Coordinates(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lon: float = Field(ge=-180, le=180)
-
-
-class NearestCityOut(BaseModel):
-    city: str
-    distance_km: float
-    supported: bool
-
-
 @router.get("/cities", response_model=list[CityOut])
-def list_cities(db: Session = Depends(get_db)) -> list[dict]:
-    """Cities that have restaurants, with counts."""
-    return location_service.list_cities(db)
-
-
-# POST so a visitor's coordinates do not end up in access logs
-@router.post("/nearest", response_model=NearestCityOut)
-def nearest_city(
-    body: Coordinates,
-    _: User = Depends(get_current_user),
+def list_cities(
+    q: str | None = Query(default=None, max_length=200),
     db: Session = Depends(get_db),
-) -> dict:
-    found = location_service.nearest_city(db, body.lat, body.lon)
-    if found is None:
-        raise HTTPException(status_code=404, detail="No restaurant coordinates available")
-    return found
+) -> list[dict]:
+    """Cities that have restaurants, with counts.
+
+    `q` narrows the list to search suggestions: part of a city name, or an
+    address that names the city.
+    """
+    return location_service.list_cities(db, q)

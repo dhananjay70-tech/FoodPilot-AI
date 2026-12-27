@@ -434,7 +434,7 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
                 </div>
               )
             })}
-            {topRestaurants.length === 0 && <p className="muted">No open restaurants found.</p>}
+            {topRestaurants.length === 0 && <p className="muted">No open restaurants found{location.city && ` in ${location.city}`}.</p>}
           </div>
         </section>
 
@@ -448,7 +448,7 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             {topDishes.slice(0, 5).map((d) => (
               <DishCard key={d.id} dish={d} />
             ))}
-            {topDishes.length === 0 && <p className="muted">No dishes found.</p>}
+            {topDishes.length === 0 && <p className="muted">No dishes found{location.city && ` in ${location.city}`}.</p>}
           </div>
         </section>
 

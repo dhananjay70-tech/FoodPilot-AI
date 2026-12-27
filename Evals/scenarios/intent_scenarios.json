@@ -34,7 +34,7 @@
     {
       "id": "cart-lifecycle",
       "name": "add and view cart",
-      "profile": {"diet": "veg", "allergens": [], "city": "Delhi"},
+      "profile": {"diet": "veg", "allergens": [], "city": "Bengaluru"},
       "turns": [
         {
           "input": "Add 2 Mysore Masala Dosa to my cart",

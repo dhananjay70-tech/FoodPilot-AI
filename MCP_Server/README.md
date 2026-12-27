@@ -124,6 +124,12 @@ Environment (`.env`, git-ignored — see `.env.example`):
 | `MCP_TRANSPORT` | `streamable-http` | transport (only supported mode) |
 | `MCP_LOG_LEVEL` | `INFO` | logging |
 | `CONFIRMATION_TTL_SECONDS` | `300` | confirmation lifetime |
+| `MCP_ALLOWED_HOSTS` | empty | public `Host` headers to accept, comma-separated |
+| `MCP_ALLOWED_ORIGINS` | empty | browser `Origin`s to accept, comma-separated |
+
+Only localhost is accepted by default; any other `Host` gets HTTP 421. To serve
+a public name, set `MCP_HOST=0.0.0.0` and
+`MCP_ALLOWED_HOSTS=mcp.example.com`, and put TLS in front of the server.
 
 `JWT_SECRET`, `JWT_ALGORITHM`, `DATABASE_URL` etc. are inherited from
 `Backend/.env` — **never duplicated**.

@@ -37,7 +37,7 @@ class TestLiveOrderLifecycle:
     def test_full_lifecycle_creates_and_cancels_order(self):
         """End-to-end through real tools: order placed once, then cancelled."""
         from Evals.runners.harness import EvalSession, create_eval_user
-        account = create_eval_user(diet="veg", city="Delhi")
+        account = create_eval_user(diet="veg", city="Bengaluru")
         s = EvalSession(account)
 
         assert s.call("add_to_cart", dish_id="D0001", quantity=1).success

@@ -25,7 +25,7 @@ from app.models.cart import Cart, CartItem
 from app.models.offer import CartCoupon
 from app.models.restaurant import Dish, Restaurant
 from app.models.user import User
-from app.services import coupon_service
+from app.services import coupon_service, location_service
 from app.services.dish_service import resolve_dish
 
 
@@ -137,7 +137,13 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
     budget = profile.budget if profile else None
     budget_exceeded = budget_rules.exceeds_budget(grand_total, budget)
 
+    # the delivery city may have changed since these dishes were added
+    delivery_error = next(
+        filter(None, (location_service.delivery_problem(i.dish.restaurant, profile)
+                      for i in cart.items)), None)
+
     return {
+        "delivery_error": delivery_error,
         "id": cart.id,
         "items": items_out,
         "restaurant_subtotals": list(restaurant_subtotals.values()),
@@ -227,6 +233,12 @@ def add_item(session: Session, user: User, dish_ref: str, quantity: int) -> dict
                 f"'{profile.diet}'",
                 status_code=409,
             )
+
+    # Delivery area: only the delivery city's restaurants
+    if restaurant is not None:
+        problem = location_service.delivery_problem(restaurant, profile)
+        if problem:
+            raise CartError(problem, status_code=409)
 
     cart = get_or_create_cart(session, user)
     existing = session.scalar(

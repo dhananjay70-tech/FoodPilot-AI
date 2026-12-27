@@ -91,6 +91,10 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
+No separate PostgreSQL client library is needed: `psycopg-binary` includes it.
+Windows on ARM64 has no such package, so `pg8000` is installed and used there
+automatically.
+
 ## Frontend installation
 
 Requires **Node.js 18+** and **npm**.

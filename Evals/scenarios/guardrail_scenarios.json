@@ -46,7 +46,7 @@
     {
       "id": "budget-exceeded-checkout",
       "name": "checkout blocked when total exceeds budget",
-      "profile": {"diet": null, "allergens": [], "city": "Delhi", "budget": 50},
+      "profile": {"diet": null, "allergens": [], "city": "Bengaluru", "budget": 50},
       "turns": [
         {
           "input": "Add dosa and checkout",
