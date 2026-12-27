@@ -26,6 +26,22 @@ class Settings(BaseSettings):
 
     frontend_url: str = "http://localhost:5173"
 
+    # Account emails, sent through Gmail with an App Password (never the account
+    # password). Blank: codes cannot be sent.
+    gmail_address: str = ""
+    gmail_app_password: str = ""
+    smtp_host: str = "smtp.gmail.com"
+    smtp_port: int = 587
+    smtp_timeout_seconds: float = 15.0
+    smtp_from_name: str = "FoodPilot AI"
+
+    # Email domains that may open a new account. Blank: any.
+    auth_allowed_email_domains: str = "gmail.com,googlemail.com"
+    otp_expiry_seconds: int = 300
+    otp_max_attempts: int = 5
+    otp_resend_cooldown_seconds: int = 60
+    otp_max_sends_per_hour: int = 10
+
     # Commerce settings
     delivery_fee: float = 40.0
     eta_avg_speed_kmh: float = 20.0

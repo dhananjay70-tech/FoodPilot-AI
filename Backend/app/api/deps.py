@@ -30,7 +30,7 @@ def get_current_user(
     except jwt.PyJWTError:
         raise unauthorized from None
     user = user_service.get_user_by_id(db, payload.get("sub", ""))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not user_service.token_is_current(user, payload):
         raise unauthorized
     return user
 
@@ -47,6 +47,6 @@ def get_optional_user(
     except jwt.PyJWTError:
         return None
     user = user_service.get_user_by_id(db, payload.get("sub", ""))
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not user_service.token_is_current(user, payload):
         return None
     return user

@@ -55,6 +55,8 @@ def authenticate_token(token: str) -> object:
         session.close()
     if user is None or not user.is_active:
         raise AuthError("unknown or inactive user")
+    if not user_service.token_is_current(user, payload):
+        raise AuthError("token expired")
     return user
 
 

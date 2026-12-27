@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import jwt
 import pytest
+from auth_helpers import register_body
 from fastapi.testclient import TestClient
 
 from app.core.config import settings
@@ -47,7 +48,7 @@ def _register(client, email=None, name="Test User", password=PASSWORD):
     email = email or f"test-{uuid.uuid4().hex[:12]}@example.com"
     resp = client.post(
         "/api/v1/auth/register",
-        json={"name": name, "email": email, "password": password},
+        json=register_body(name, email, password),
     )
     return resp, email
 
@@ -77,7 +78,7 @@ class TestRegistration:
         cleanup_users.append(uuid.UUID(resp.json()["id"]))
         resp2 = client.post(
             "/api/v1/auth/register",
-            json={"name": "Again", "email": email.upper(), "password": PASSWORD},
+            json=register_body("Again", email.upper(), PASSWORD),
         )
         assert resp2.status_code == 409
 

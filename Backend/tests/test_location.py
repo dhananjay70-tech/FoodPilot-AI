@@ -6,6 +6,7 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from auth_helpers import register_body
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -24,7 +25,7 @@ def _register(client, cleanup_users):
     email = f"loc-{uuid.uuid4().hex[:12]}@example.com"
     resp = client.post(
         "/api/v1/auth/register",
-        json={"name": "Loc User", "email": email, "password": PASSWORD},
+        json=register_body("Loc User", email, PASSWORD),
     )
     assert resp.status_code == 201, resp.text
     uid = uuid.UUID(resp.json()["id"])

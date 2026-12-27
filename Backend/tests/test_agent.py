@@ -446,7 +446,7 @@ class TestOrderSafety:
 
 
 class TestConversationSafety:
-    def test_cross_user_conversation_rejected(self, agent_user):
+    def test_cross_user_conversation_rejected(self, agent_user, cleanup_users):
         user, session = agent_user
         orch = AgentOrchestrator(provider=FakeProvider([]))
         r1 = orch.chat(user=user, message="hi")
@@ -455,6 +455,7 @@ class TestConversationSafety:
         other = user_service.register_user(
             other_session, name="Other", email=f"o-{uuid.uuid4().hex[:8]}@e.com",
             password=uuid.uuid4().hex)
+        cleanup_users.append(other.id)
         with pytest.raises(KeyError):
             orch.chat(user=other, message="hi", conversation_id=r1.conversation_id)
         other_session.close()

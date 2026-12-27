@@ -92,6 +92,11 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pending, user])
 
+  // a new session starts on the dashboard, not the page the last one ended on
+  useEffect(() => {
+    if (!token) setView('dashboard')
+  }, [token])
+
   function requestAuth(intent) {
     setPending(intent)
     setShowAuth(true)

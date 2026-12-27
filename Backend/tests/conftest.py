@@ -8,14 +8,42 @@ development or production data is touched.
 import uuid
 
 import pytest
+from auth_helpers import created_otp_ids, register_body
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
+from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.rate_limit import limiter
 from app.main import app
+from app.models.email_otp import EmailOtp
 from app.models.order import Order, OrderConfirmation
 from app.models.user import User
+from app.services import email_service
 
 TEST_PASSWORD = "TestPassw0rd!"
+
+
+@pytest.fixture(autouse=True)
+def outbox(monkeypatch):
+    """No test ever sends a real email: messages are collected here instead."""
+    sent: list[dict] = []
+    monkeypatch.setattr(settings, "gmail_address", "sender@example.com")
+    monkeypatch.setattr(settings, "gmail_app_password", "not-a-real-password")
+    monkeypatch.setattr(email_service, "send_email",
+                        lambda to, subject, text, html: sent.append(
+                            {"to": to, "subject": subject, "text": text, "html": html}))
+    limiter.clear()
+    return sent
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup_helper_otps():
+    yield
+    if created_otp_ids:
+        with SessionLocal() as session:
+            session.execute(delete(EmailOtp).where(EmailOtp.id.in_(created_otp_ids)))
+            session.commit()
 
 
 @pytest.fixture(scope="module")
@@ -58,7 +86,7 @@ def make_user(client, cleanup_users):
         email = f"test-{uuid.uuid4().hex[:12]}@example.com"
         resp = client.post(
             "/api/v1/auth/register",
-            json={"name": name, "email": email, "password": TEST_PASSWORD},
+            json=register_body(name, email, TEST_PASSWORD),
         )
         assert resp.status_code == 201, resp.text
         user_id = uuid.UUID(resp.json()["id"])

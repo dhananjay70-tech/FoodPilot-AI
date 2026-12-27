@@ -69,20 +69,52 @@ uvicorn app.main:app --reload --port 8000
 
 ### Flows
 
-1. **Register** — `POST /api/v1/auth/register` with
-   `{"name","email","password"}` (password ≥ 8 chars). Creates `users` +
-   `user_profiles` rows in one transaction; `201` returns the user.
-   Duplicate email → `409`.
-2. **Login** — `POST /api/v1/auth/login` with `{"email","password"}`.
-   Returns `{"access_token","token_type":"bearer","expires_in"}`.
-   Bad credentials → `401`.
-3. **Me** — `GET /api/v1/auth/me` (Bearer) returns the current user + profile.
-4. **Profile** — `GET /api/v1/profile` returns the caller's profile (created
+All under `/api/v1/auth`. Emails are trimmed and lowercased.
+
+1. **Create an account** — `send-otp` `{"email","purpose":"register"}` →
+   `verify-otp` `{"email","otp","purpose":"register"}` returns a
+   `verification_token` → `register`
+   `{"name","email","password","confirm_password","verification_token"}`
+   (`201`; password 8+ characters, at most 72 bytes). `register` without the
+   token → `403`. New accounts are limited to
+   `AUTH_ALLOWED_EMAIL_DOMAINS` (default Gmail).
+2. **Sign in with a password** — `login` `{"email","password"}` returns
+   `{"access_token","token_type","expires_in"}`; bad credentials → `401`.
+   Ten failures in 15 minutes → `429`.
+3. **Sign in with a code** — `send-otp` (`"purpose":"login"`) → `verify-otp`
+   returns an access token.
+4. **Reset a password** — `forgot-password` `{"email"}` → `verify-reset-otp`
+   `{"email","otp"}` returns a `reset_token` → `reset-password`
+   `{"reset_token","password","confirm_password"}`. A reset ends every earlier
+   session, including MCP ones.
+5. **Me** — `GET me` (Bearer) returns the current user + profile.
+
+Codes are 6 random digits, stored only as a keyed hash (`email_otps`), valid
+for 5 minutes, single use, 5 attempts, one per 60 seconds and 10 per hour per
+address. Each works only for the purpose it was sent for. Sign-in and reset
+requests answer the same way whether or not an account exists. Request limits
+per network address are kept in memory, so they are per worker process.
+
+### Email setup (Gmail)
+
+Turn on 2-Step Verification for the sending Google account, create an **App
+Password**, and put both in `Backend/.env` (never in the frontend):
+
+```
+GMAIL_ADDRESS=you@gmail.com
+GMAIL_APP_PASSWORD=xxxx xxxx xxxx xxxx
+```
+
+Mail goes through `smtp.gmail.com:587` with STARTTLS. Until both are set the
+code endpoints answer `503`; password sign-in and evaluation tokens still
+work. Run `alembic upgrade head` to create `email_otps`.
+
+6. **Profile** — `GET /api/v1/profile` returns the caller's profile (created
    on demand); `PUT /api/v1/profile` partially updates `full_name`, `phone`,
    `address`, `city`, `diet` (`veg|jain|eggetarian|nonveg`), `allergens`
    (list of strings), `budget` (> 0). Profiles are strictly scoped to the
    token's user — there is no way to read or write another user's profile.
-5. **Evaluation token** — `POST /api/eval/token` implements the Twiggy Genie
+7. **Evaluation token** — `POST /api/eval/token` implements the Twiggy Genie
    assessment contract: body `{"diet","allergens","city","budget"}` creates a
    **fresh isolated user** per call (random unusable password, email under
    `eval.foodpilot.local`) and returns `{"token":"<JWT>"}` whose claims echo

@@ -1,9 +1,11 @@
 """User-related business logic."""
 
 import uuid
+from datetime import datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.security import hash_password
@@ -37,9 +39,26 @@ def register_user(session: Session, name: str, email: str, password: str) -> Use
     user = User(email=email, password_hash=hash_password(password), is_active=True)
     user.profile = UserProfile(full_name=name)
     session.add(user)
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:  # the same address registered a moment ago
+        session.rollback()
+        raise DuplicateEmailError(email) from None
     session.refresh(user)
     return user
+
+
+def set_password(session: Session, user: User, password: str) -> None:
+    """Change the password and end every session opened before now."""
+    user.password_hash = hash_password(password)
+    user.password_changed_at = datetime.now(timezone.utc)
+    session.commit()
+
+
+def token_is_current(user: User, payload: dict) -> bool:
+    """False for a token issued before the last password reset."""
+    changed = user.password_changed_at
+    return changed is None or payload.get("iat", 0) >= int(changed.timestamp())
 
 
 def create_eval_user(

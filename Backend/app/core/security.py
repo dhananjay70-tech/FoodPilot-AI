@@ -49,6 +49,30 @@ def create_access_token(
     return token, expire_seconds
 
 
+TICKET_SECONDS = 600
+
+
+def create_ticket(purpose: str, email: str, otp_id: uuid.UUID) -> tuple[str, int]:
+    """Short-lived proof that `email` entered its code. Not an access token."""
+    token, expires_in = create_access_token(
+        email,
+        expires_delta=timedelta(seconds=TICKET_SECONDS),
+        extra_claims={"type": f"ticket:{purpose}", "jti": str(otp_id)},
+    )
+    return token, expires_in
+
+
+def decode_ticket(token: str, purpose: str) -> tuple[str, uuid.UUID]:
+    """Return (email, otp id). Raises jwt.PyJWTError on failure."""
+    payload = jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_algorithm])
+    if payload.get("type") != f"ticket:{purpose}":
+        raise jwt.InvalidTokenError("wrong token type")
+    try:
+        return str(payload["sub"]), uuid.UUID(payload["jti"])
+    except (KeyError, ValueError):
+        raise jwt.InvalidTokenError("malformed ticket") from None
+
+
 def decode_access_token(token: str) -> dict[str, Any]:
     """Decode and validate a JWT. Raises jwt.PyJWTError on failure."""
     payload = jwt.decode(

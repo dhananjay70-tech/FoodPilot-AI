@@ -11,10 +11,41 @@ Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
 PASSWORD_MIN_LENGTH = 8
 
 
-class RegisterRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
+# bcrypt reads no further than this, and rejects anything longer
+PASSWORD_MAX_BYTES = 72
+
+
+class _Email(BaseModel):
     email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: str) -> str:
+        return v.strip().lower()
+
+
+class _NewPassword(BaseModel):
     password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=128)
+    confirm_password: str | None = None
+
+    @field_validator("password")
+    @classmethod
+    def password_fits(cls, v: str) -> str:
+        if len(v.encode("utf-8")) > PASSWORD_MAX_BYTES:
+            raise ValueError(f"use at most {PASSWORD_MAX_BYTES} characters (fewer with symbols or emoji)")
+        return v
+
+    @model_validator(mode="after")
+    def passwords_match(self):
+        if self.confirm_password is not None and self.confirm_password != self.password:
+            raise ValueError("passwords do not match")
+        return self
+
+
+class RegisterRequest(_NewPassword, _Email):
+    name: str = Field(min_length=1, max_length=120)
+    # proof from /verify-otp; without it the request is refused
+    verification_token: str | None = None
 
     @field_validator("name")
     @classmethod
@@ -23,6 +54,50 @@ class RegisterRequest(BaseModel):
         if not v:
             raise ValueError("name must not be blank")
         return v
+
+
+class SendOtpRequest(_Email):
+    purpose: Literal["register", "login"] = "login"
+
+
+class VerifyOtpRequest(SendOtpRequest):
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ForgotPasswordRequest(_Email):
+    pass
+
+
+class VerifyResetOtpRequest(_Email):
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ResetPasswordRequest(_NewPassword):
+    reset_token: str = Field(min_length=1)
+
+
+class OtpSent(BaseModel):
+    message: str
+    expires_in: int
+    resend_after: int
+
+
+class OtpVerified(BaseModel):
+    """An access token for sign-in, or a ticket to finish registering."""
+
+    access_token: str | None = None
+    token_type: str = "bearer"
+    verification_token: str | None = None
+    expires_in: int
+
+
+class ResetTicket(BaseModel):
+    reset_token: str
+    expires_in: int
+
+
+class Message(BaseModel):
+    message: str
 
 
 class LoginRequest(BaseModel):

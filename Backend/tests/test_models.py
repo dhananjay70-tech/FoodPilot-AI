@@ -36,6 +36,7 @@ EXPECTED_TABLES = {
     "coupon_redemptions",
     "order_tracking",
     "order_riders",
+    "email_otps",
 }
 
 MODELS = [

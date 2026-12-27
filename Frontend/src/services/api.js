@@ -19,6 +19,7 @@ export class ApiError extends Error {
     super(typeof detail === 'string' ? detail : detail?.message || 'Request failed')
     this.status = status
     this.code = detail?.code || null
+    this.retryAfter = detail?.retry_after || 0
   }
 }
 

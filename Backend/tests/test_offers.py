@@ -8,6 +8,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
+from auth_helpers import register_body
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -60,7 +61,7 @@ def api(db):
 
 
 def _login(api, email="a@example.com") -> dict:
-    api.post("/api/v1/auth/register", json={"name": "T", "email": email, "password": PASSWORD})
+    api.post("/api/v1/auth/register", json=register_body("T", email, PASSWORD))
     token = api.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD}).json()["access_token"]
     return {"Authorization": f"Bearer {token}"}
 
