@@ -34,9 +34,12 @@ EXPECTED_TABLES = {
     "coupons",
     "cart_coupons",
     "coupon_redemptions",
+<<<<<<< Updated upstream
     "order_tracking",
     "order_riders",
     "email_otps",
+=======
+>>>>>>> Stashed changes
 }
 
 MODELS = [

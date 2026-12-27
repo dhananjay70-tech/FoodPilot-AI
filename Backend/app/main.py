@@ -90,7 +90,10 @@ def create_app() -> FastAPI:
     app.include_router(dishes.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+<<<<<<< Updated upstream
     app.include_router(tracking.router)
+=======
+>>>>>>> Stashed changes
     app.include_router(payments.router)
     app.include_router(favorites.router)
     app.include_router(addresses.router)

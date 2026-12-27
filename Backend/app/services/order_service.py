@@ -32,7 +32,10 @@ from app.models.restaurant import Dish, Restaurant
 from app.models.tracking import OrderTracking
 from app.models.user import User
 from app.services import cart_service, coupon_service
+<<<<<<< Updated upstream
 from app.services.eta_service import profile_coordinates
+=======
+>>>>>>> Stashed changes
 
 
 class OrderError(Exception):
