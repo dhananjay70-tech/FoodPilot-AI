@@ -1,95 +1,77 @@
 import { useState } from 'react'
+import DishImage from '../ui/DishImage'
 import Icon from '../ui/Icon'
-import { DISHES } from '../../data/mockMenu'
+import { inr } from '../../lib/format'
+import { useDishes } from './catalog'
 
-const inr = (v) => `₹${v}`
-
-function pickCombo(mood, diet) {
-  if (diet === 'veg') {
-    if (mood === 'fit') return DISHES[3]
-    if (mood === 'party') return DISHES[1]
-    return DISHES[2]
-  }
-  if (mood === 'fit') return DISHES[3]
-  if (mood === 'party') return DISHES[1]
-  return DISHES[0]
+const MOODS = {
+  comfort: { label: 'Comfort & Spicy', keep: (d) => d.spice_level >= 3 },
+  light: { label: 'Quick bite', keep: (d) => d.prep_minutes < 20 },
+  any: { label: 'Anything good', keep: () => true },
 }
 
-// AI Concierge — mood/budget/diet picker that "generates" a curated combo.
-// (Demo matcher over the mock catalog; the real agent path takes over after sign-in.)
-export default function AiComboSection({ onAddCombo }) {
+// Pick a mood, budget and diet; shows the best rated dish on the menu that fits.
+export default function AiComboSection({ onAdd }) {
   const [mood, setMood] = useState('comfort')
   const [budget, setBudget] = useState('500')
   const [diet, setDiet] = useState('any')
-  const [combo, setCombo] = useState(() => pickCombo('comfort', 'any'))
-  const [generated, setGenerated] = useState(false)
-
-  function generate() {
-    setCombo(pickCombo(mood, diet))
-    setGenerated(true)
-  }
+  const [picked, setPicked] = useState({ mood: 'comfort', budget: '500', diet: 'any' })
+  const { data, error } = useDishes({
+    maxPrice: picked.budget,
+    vegType: picked.diet === 'veg' ? 'veg' : '',
+  })
+  const dish = data?.items.find((d) => d.restaurant_is_open !== false && MOODS[picked.mood].keep(d))
 
   return (
-    <section id="lp-ai" className="lp-section lp-ai">
-      <div className="lp-ai-card">
-        <div className="lp-ai-left">
-          <span className="lp-ai-badge"><Icon name="sparkles" size={12} /> Food Pilot AI Concierge</span>
-          <h2>Can't decide what to eat?<br /><span>Build an instant AI combo.</span></h2>
-          <p>
-            Pick your mood, budget, and diet—our AI matches the highest-rated main,
-            side, and drink near you with savings baked in.
-          </p>
-
-          <div className="lp-ai-selects">
-            <div>
-              <label>Mood</label>
+    <section id="lp-ai" className="lx-section" aria-labelledby="lx-pick-title">
+      <div className="lx-pick">
+        <div>
+          <p className="lx-kicker">Can't decide?</p>
+          <h2 id="lx-pick-title">Let the menu pick for you.</h2>
+          <p>Choose a mood, budget and diet to see the highest rated dish that fits.</p>
+          <div className="lx-pick-fields">
+            <label>Mood
               <select value={mood} onChange={(e) => setMood(e.target.value)}>
-                <option value="comfort">Comfort &amp; Spicy</option>
-                <option value="fit">High-Protein Fit</option>
-                <option value="party">Party / Cheesy</option>
+                {Object.entries(MOODS).map(([id, m]) => <option key={id} value={id}>{m.label}</option>)}
               </select>
-            </div>
-            <div>
-              <label>Budget</label>
+            </label>
+            <label>Budget
               <select value={budget} onChange={(e) => setBudget(e.target.value)}>
                 <option value="300">Under ₹300</option>
                 <option value="500">Under ₹500</option>
                 <option value="800">Under ₹800</option>
               </select>
-            </div>
-            <div>
-              <label>Diet</label>
+            </label>
+            <label>Diet
               <select value={diet} onChange={(e) => setDiet(e.target.value)}>
                 <option value="any">Veg &amp; Non-Veg</option>
                 <option value="veg">Pure Veg Only</option>
               </select>
-            </div>
+            </label>
           </div>
-
-          <button className="lp-ai-generate" onClick={generate}>
-            <Icon name="wand" size={15} /> Generate My Meal Plan
+          <button type="button" className="lx-btn lx-btn-primary" onClick={() => setPicked({ mood, budget, diet })}>
+            <Icon name="wand" size={15} /> Show my dish
           </button>
         </div>
 
-        <div className="lp-ai-right">
-          <div className="lp-combo" key={combo.id}>
-            <div className="lp-combo-head">
-              <div>
-                <span className="lp-combo-tag">Curated AI Combo • {combo.aiMatch}% Fit</span>
-                <h3>{combo.name}</h3>
-                <p>+ Mint Cooler / Cold Drink Included</p>
+        <div className="lx-pick-result" aria-live="polite">
+          {dish ? (
+            <>
+              <DishImage name={dish.name} sizes="(max-width: 700px) 85vw, 420px" />
+              <div className="lx-card-title">
+                <h3>{dish.name}</h3>
+                <span className="lx-price">{inr(dish.price)}</span>
               </div>
-              <span className="lp-combo-price">{inr(combo.price)}</span>
-            </div>
-            <img src={combo.img} alt={combo.name} />
-            <button
-              className="lp-combo-add"
-              onClick={() => onAddCombo(combo.id)}
-            >
-              <Icon name="basket" size={15} /> Add Combo to Cart • {inr(combo.price)}
-            </button>
-            {generated && <p className="lp-combo-note">Fresh combo generated for your picks.</p>}
-          </div>
+              <p className="lx-meta">
+                {dish.restaurant_name}{dish.rating != null && ` · ★ ${Number(dish.rating).toFixed(1)}`}
+              </p>
+              <button type="button" className="lx-btn lx-btn-light" onClick={() => onAdd(dish)}>
+                <Icon name="basket" size={15} /> Add to cart
+              </button>
+            </>
+          ) : (
+            <p>{error || (data ? 'No dish on the menu matches those picks.' : 'Loading the menu…')}</p>
+          )}
         </div>
       </div>
     </section>

@@ -9,11 +9,13 @@ from app.models import (
     Cart,
     CartItem,
     Dish,
+    Favorite,
     Order,
     OrderConfirmation,
     OrderItem,
     Restaurant,
     User,
+    UserAddress,
     UserProfile,
 )
 
@@ -27,11 +29,18 @@ EXPECTED_TABLES = {
     "orders",
     "order_items",
     "order_confirmations",
+    "favorites",
+    "user_addresses",
+    "coupons",
+    "cart_coupons",
+    "coupon_redemptions",
+    "order_tracking",
+    "order_riders",
 }
 
 MODELS = [
     User, UserProfile, Restaurant, Dish, Cart, CartItem,
-    Order, OrderItem, OrderConfirmation,
+    Order, OrderItem, OrderConfirmation, Favorite, UserAddress,
 ]
 
 

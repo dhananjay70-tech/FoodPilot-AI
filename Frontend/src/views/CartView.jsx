@@ -9,7 +9,11 @@ export default function CartView({ onCheckout }) {
         <h1>Your cart</h1>
         <p className="muted">Review items, quantities and totals — all prices are server-calculated.</p>
       </header>
-      <CartPanel onCheckout={onCheckout} />
+      <CartPanel
+        onCheckout={onCheckout}
+        checkoutLabel="Proceed to checkout"
+        checkoutHint="Review your delivery address and payment method to place the order."
+      />
     </div>
   )
 }

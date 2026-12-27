@@ -1,21 +1,15 @@
 import { useCallback, useEffect, useState } from 'react'
 import { getProfile, updateProfile } from '../services/profileService'
+import CitySelect from '../components/ui/CitySelect'
 import { useAuth } from '../context/AuthContext'
+import { ALLERGENS, DIETS } from '../lib/diet'
 
-const DIETS = [
-  { value: '', label: 'No preference' },
-  { value: 'veg', label: 'Vegetarian' },
-  { value: 'jain', label: 'Jain' },
-  { value: 'eggetarian', label: 'Eggetarian' },
-  { value: 'nonveg', label: 'Non-vegetarian' },
-]
-
-const COMMON_ALLERGENS = ['peanut', 'tree nut', 'dairy', 'egg', 'gluten', 'soy', 'shellfish', 'sesame']
+const COMMON_ALLERGENS = ALLERGENS.map((a) => a.value)
 
 // Profile view — reads/writes the existing /api/v1/profile contract.
 // Diet and allergens here drive the backend guardrails for cart/orders.
-export default function ProfileView() {
-  const { user } = useAuth()
+export default function ProfileView({ onNavigate }) {
+  const { user, refreshUser } = useAuth()
   const [form, setForm] = useState(null)
   const [allergenInput, setAllergenInput] = useState('')
   const [loading, setLoading] = useState(true)
@@ -64,6 +58,7 @@ export default function ProfileView() {
         allergens: allergenInput.split(',').map((s) => s.trim().toLowerCase()).filter(Boolean),
       }
       await updateProfile(body)
+      await refreshUser()
       setSaved(true)
     } catch (err) {
       setError(err.message)
@@ -79,7 +74,10 @@ export default function ProfileView() {
     <div className="profile-view">
       <header className="view-header">
         <h1>Profile</h1>
-        <p className="muted">Diet and allergens are enforced on every cart and order.</p>
+        <p className="muted">
+          Diet and allergens are enforced on every cart and order.
+          {' '}<button type="button" className="link-btn" onClick={() => onNavigate('dietary')}>Dietary preferences</button>
+        </p>
       </header>
 
       <form className="profile-form" onSubmit={save}>
@@ -93,7 +91,7 @@ export default function ProfileView() {
           <input value={form.address} onChange={(e) => set('address', e.target.value)} maxLength={500} />
         </label>
         <label>City
-          <input value={form.city} onChange={(e) => set('city', e.target.value)} maxLength={100} />
+          <CitySelect value={form.city} onChange={(v) => set('city', v)} />
         </label>
         <label>Diet
           <select value={form.diet} onChange={(e) => set('diet', e.target.value)}>

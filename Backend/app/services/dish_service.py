@@ -43,10 +43,14 @@ def list_dishes(
     min_price: Decimal | None = None,
     max_price: Decimal | None = None,
     open_only: bool = False,
+    cuisine: str | None = None,
+    city: str | None = None,
     excluded_allergens: list[str] | None = None,
     sort: str = "name",
     limit: int = 20,
     offset: int = 0,
+    q_restaurants: bool = False,
+    max_rows: int = MAX_PAGE_SIZE,
 ) -> tuple[list[Dish], int]:
     """Search/filter/sort/paginate dishes. Returns (items, total).
 
@@ -55,7 +59,7 @@ def list_dishes(
     - jain additionally requires jain_friendly=True (Jain is NOT plain veg)
     `excluded_allergens` removes dishes declaring any of those allergens.
     """
-    limit, offset = _page(limit, offset)
+    limit, offset = min(max(limit, 1), max_rows), max(offset, 0)
 
     stmt: Select = select(Dish).options(selectinload(Dish.restaurant))
     count_stmt = select(func.count(Dish.id))
@@ -66,7 +70,12 @@ def list_dishes(
         count_stmt = count_stmt.where(cond)
 
     if q:
-        apply(Dish.name.ilike(f"%{q.strip()}%"))
+        pattern = f"%{q.strip()}%"
+        cond = Dish.name.ilike(pattern)
+        if q_restaurants:  # also a restaurant's own name or cuisine
+            cond = cond | Dish.restaurant.has(
+                Restaurant.name.ilike(pattern) | Restaurant.cuisine.ilike(pattern))
+        apply(cond)
     if restaurant_id is not None:
         apply(Dish.restaurant_id == restaurant_id)
     if veg_type is not None:
@@ -91,6 +100,11 @@ def list_dishes(
         # join needed for the restaurant filter
         stmt = stmt.join(Restaurant, Dish.restaurant_id == Restaurant.id)
         count_stmt = count_stmt.join(Restaurant, Dish.restaurant_id == Restaurant.id)
+    if cuisine:
+        # cuisine belongs to the restaurant; EXISTS keeps one row per dish
+        apply(Dish.restaurant.has(Restaurant.cuisine == cuisine.strip()))
+    if city:
+        apply(Dish.restaurant.has(Restaurant.city.ilike(f"%{city.strip()}%")))
     if excluded_allergens:
         # exclude dishes declaring ANY of the given allergens (jsonb array overlap)
         cond = ~func.jsonb_exists_any(Dish.allergens, excluded_allergens)
@@ -107,7 +121,8 @@ def list_dishes(
         "spice_level": Dish.spice_level.asc(),
         "prep_minutes": Dish.prep_minutes.asc(),
     }
-    stmt = stmt.order_by(sort_map.get(sort, Dish.name.asc()))
+    # names, prices and ratings repeat: without a tie-breaker, pages overlap
+    stmt = stmt.order_by(sort_map.get(sort, Dish.name.asc()), Dish.source_id, Dish.id)
     stmt = stmt.limit(limit).offset(offset)
 
     return list(session.scalars(stmt)), total

@@ -38,6 +38,10 @@ class Order(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     total_amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=0, nullable=False)
 
     user: Mapped["User"] = relationship(back_populates="orders")
+    # one extra query per list of orders, not one per order
+    coupon_redemption: Mapped["CouponRedemption | None"] = relationship(
+        "CouponRedemption", uselist=False, lazy="selectin",
+        cascade="all, delete-orphan")
     items: Mapped[list["OrderItem"]] = relationship(
         back_populates="order", cascade="all, delete-orphan"
     )

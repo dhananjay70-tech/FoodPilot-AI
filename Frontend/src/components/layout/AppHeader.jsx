@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../ui/Icon'
 import { listOrders } from '../../services/orderService'
-import { updateProfile } from '../../services/profileService'
-
-const CITIES = ['Delhi', 'Bengaluru', 'Pune', 'Chennai', 'Mumbai', 'Hyderabad']
+import { listRestaurants } from '../../services/catalogService'
+import { estimateRestaurantEta } from '../../services/locationService'
+import { useLocation } from '../../context/LocationContext'
+import LocationPicker from './LocationPicker'
 
 const STATUS_LABEL = {
   placed: 'Placed', confirmed: 'Confirmed', preparing: 'Preparing',
@@ -12,19 +13,29 @@ const STATUS_LABEL = {
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(0)}`
 
-// pf5 top header — location selector (real profile.city, writes back to the
-// profile API), global search (routes into Explore), budget chip, real
-// order notifications, and the live cart pill.
+function haversineKm(aLat, aLon, bLat, bLon) {
+  const R = 6371
+  const rad = (d) => (d * Math.PI) / 180
+  const dLat = rad(bLat - aLat)
+  const dLon = rad(bLon - aLon)
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(aLat)) * Math.cos(rad(bLat)) * Math.sin(dLon / 2) ** 2
+  return 2 * R * Math.asin(Math.sqrt(h))
+}
+
+// pf5 top header — location picker (GPS/manual, real profile fields),
+// global search (routes into Explore), budget chip, real order
+// notifications, nearest-restaurant ETA, and the live cart pill.
 export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCount, cartTotal }) {
   const profile = user?.profile || {}
-  const [city, setCity] = useState(profile.city || '')
-  const [citySaved, setCitySaved] = useState(false)
+  const { location, gps } = useLocation()
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const closePicker = useCallback(() => setPickerOpen(false), [])
   const [q, setQ] = useState('')
   const [notifOpen, setNotifOpen] = useState(false)
   const [orders, setOrders] = useState([])
+  const [eta, setEta] = useState(null) // { minutes, restaurant_name } | null
   const notifRef = useRef(null)
-
-  useEffect(() => { setCity(profile.city || '') }, [profile.city])
+  const etaKeyRef = useRef('')
 
   useEffect(() => {
     let alive = true
@@ -34,6 +45,52 @@ export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCoun
     return () => { alive = false }
   }, [notifOpen])
 
+  // Distance-based ETA for the nearest restaurant, only when the saved
+  // location has real coordinates.
+  useEffect(() => {
+    const { lat, lon } = location
+    if (lat == null || lon == null) { etaKeyRef.current = ''; setEta(null); return }
+    const key = `${lat},${lon},${location.city}`
+    if (etaKeyRef.current === key) return
+    etaKeyRef.current = key
+    let alive = true
+    ;(async () => {
+      try {
+        // Prefer restaurants in the user's city; fall back to the full
+        // catalog (paginated, max 100 per request) when the city filter
+        // has no results.
+        let data = location.city
+          ? await listRestaurants({ city: location.city, limit: 100 })
+          : { items: [] }
+        if (!(data.items || []).length) {
+          data = await listRestaurants({ limit: 100 })
+          if ((data.total || 0) > 100) {
+            const more = await listRestaurants({ limit: 100, offset: 100 })
+            data.items = [...(data.items || []), ...(more.items || [])]
+          }
+        }
+        const items = (data.items || []).filter(
+          (r) => r.lat != null && r.lng != null && r.is_open !== false,
+        )
+        if (!items.length) return
+        let best = null
+        let bestKm = Infinity
+        for (const r of items) {
+          const km = haversineKm(lat, lon, Number(r.lat), Number(r.lng))
+          if (km < bestKm) { bestKm = km; best = r }
+        }
+        if (!best) return
+        const est = await estimateRestaurantEta(best.id || best.restaurant_id || best.source_id, lat, lon)
+        if (alive && est?.total_minutes != null) {
+          setEta({ minutes: est.total_minutes, restaurant_name: best.name })
+        }
+      } catch {
+        // ETA is best-effort; never block the header on it.
+      }
+    })()
+    return () => { alive = false }
+  }, [location])
+
   useEffect(() => {
     function onDocClick(e) {
       if (notifRef.current && !notifRef.current.contains(e.target)) setNotifOpen(false)
@@ -42,15 +99,6 @@ export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCoun
     return () => document.removeEventListener('click', onDocClick)
   }, [])
 
-  async function changeCity(e) {
-    const next = e.target.value
-    setCity(next); setCitySaved(false)
-    try {
-      await updateProfile({ city: next || null })
-      setCitySaved(true)
-    } catch { /* keep local selection; profile page can retry */ }
-  }
-
   function submitSearch(e) {
     e.preventDefault()
     const term = q.trim()
@@ -58,6 +106,9 @@ export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCoun
   }
 
   const activeCount = orders.filter((o) => !['delivered', 'cancelled'].includes(o.status)).length
+  const locationLabel = gps.status === 'detecting' && !location.label
+    ? 'Detecting…'
+    : location.locality || location.city || profile.city || 'Set location'
 
   return (
     <header className="app-header">
@@ -65,15 +116,19 @@ export default function AppHeader({ onMenu, user, onNavigate, onSearch, cartCoun
         <Icon name="menu" size={19} />
       </button>
 
-      <label className="hdr-location">
+      <button className="hdr-location" onClick={() => setPickerOpen(true)} aria-label="Change delivery location">
         <Icon name="mapPin" size={15} />
-        <select value={city} onChange={changeCity} aria-label="Delivery location">
-          <option value="">Set location</option>
-          {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
-          {city && !CITIES.includes(city) && <option value={city}>{city}</option>}
-        </select>
-        {citySaved && <span className="hdr-saved">Saved</span>}
-      </label>
+        <span className="hdr-loc-text">
+          <small>Deliver to</small>
+          <strong>{locationLabel}</strong>
+        </span>
+        {eta && (
+          <span className="hdr-eta" title={`Estimate for ${eta.restaurant_name}: preparation time plus straight-line travel`}>
+            <Icon name="bike" size={12} /> est. {eta.minutes} min
+          </span>
+        )}
+      </button>
+      <LocationPicker open={pickerOpen} onClose={closePicker} />
 
       <form className="hdr-search" onSubmit={submitSearch} role="search">
         <Icon name="search" size={15} className="hdr-search-icon" />

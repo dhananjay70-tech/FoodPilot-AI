@@ -1,3 +1,6 @@
+import FavoriteButton from '../ui/FavoriteButton'
+import { ADDRESS_UNAVAILABLE } from '../../lib/format'
+
 // Restaurant card for the Explore view — real API data only.
 // No invented images: a monogram placeholder stands in for imagery.
 export default function RestaurantCard({ restaurant, onViewMenu }) {
@@ -13,12 +16,15 @@ export default function RestaurantCard({ restaurant, onViewMenu }) {
             <span>{r.cuisine}</span>
             <span>·</span>
             <span>{r.city}</span>
+            <span>·</span>
+            <span>{ADDRESS_UNAVAILABLE}</span>
             {r.rating != null && <><span>·</span><span className="rating">★ {Number(r.rating).toFixed(1)}</span></>}
           </div>
         </div>
         <div className={`open-badge ${r.is_open ? 'open' : 'closed'}`}>
           {r.is_open ? 'Open' : 'Closed'}
         </div>
+        <FavoriteButton kind="restaurants" id={r.id} name={r.name} />
       </div>
       <div className="rest-card-foot">
         {priceLabel && <span className="price-band">{priceLabel}</span>}

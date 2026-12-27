@@ -16,6 +16,18 @@ class PaginatedMeta(BaseModel):
     offset: int
 
 
+# ---------- Checkout ----------
+
+
+class CheckoutRequest(BaseModel):
+    """Optional POST /orders body. Only the method id is accepted; card and
+    UPI details are never collected."""
+
+    payment_method: str = Field(default="cod", max_length=20)
+    # the total the user was shown; checkout is refused if it has changed
+    expected_total: Decimal | None = None
+
+
 # ---------- Restaurants ----------
 
 
@@ -61,6 +73,7 @@ class DishOut(BaseModel):
     prep_minutes: int
     rating: Decimal | None = None
     restaurant_is_open: bool | None = None
+    restaurant_name: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -138,6 +151,9 @@ class CartOut(BaseModel):
     restaurant_subtotals: list[RestaurantSubtotal]
     items_subtotal: Decimal
     delivery_fee: Decimal
+    discount_amount: Decimal = Decimal("0")
+    coupon: dict | None = None  # {code, description}
+    coupon_error: str | None = None
     grand_total: Decimal
     item_count: int
     budget: Decimal | None = None
@@ -167,6 +183,8 @@ class OrderOut(BaseModel):
     restaurant_subtotals: list[RestaurantSubtotal]
     items_subtotal: Decimal
     delivery_fee: Decimal
+    discount_amount: Decimal = Decimal("0")
+    coupon_code: str | None = None
     total_amount: Decimal
     item_count: int
     created_at: datetime
@@ -182,3 +200,17 @@ class OrderListResponse(BaseModel):
 
 # Resolve forward ref for EtaOut.per_restaurant
 EtaOut.model_rebuild()
+
+
+class MonthlySpend(BaseModel):
+    month: str  # YYYY-MM in the caller's timezone
+    orders: int
+    spent: Decimal
+
+
+class OrderStatsOut(BaseModel):
+    order_count: int  # not counting cancelled orders
+    cancelled_count: int
+    total_spent: Decimal
+    total_saved: Decimal = Decimal("0")
+    monthly: list[MonthlySpend]

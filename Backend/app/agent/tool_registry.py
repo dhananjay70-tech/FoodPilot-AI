@@ -13,6 +13,7 @@ rejected by the schema itself (additionalProperties=false).
 import asyncio
 import json
 import logging
+import re
 import sys
 import uuid
 from functools import lru_cache
@@ -127,6 +128,28 @@ def tool_schemas() -> dict[str, dict]:
     return {name: schema for name, (_fn, schema) in _mcp_tools().items()}
 
 
+def coerce_arguments(name: str, args: dict) -> dict:
+    """Read "2", "true" and "null" as the schema's types. Models send these,
+    and each rejection costs a round trip. Anything unclear is left to fail."""
+    properties = (tool_schemas().get(name) or {}).get("properties") or {}
+    out = {}
+    for key, value in args.items():
+        spec = properties.get(key) or {}
+        types_ = {spec.get("type")} | {s.get("type") for s in spec.get("anyOf", [])}
+        if isinstance(value, str) and key in properties:
+            text = value.strip().lower()
+            if text == "null" and "null" in types_:
+                continue
+            if "boolean" in types_ and text in ("true", "false"):
+                value = text == "true"
+            elif "integer" in types_ and re.fullmatch(r"-?\d+", text):
+                value = int(text)
+            elif "number" in types_ and re.fullmatch(r"-?\d+(\.\d+)?", text):
+                value = float(text)
+        out[key] = value
+    return out
+
+
 def validate_arguments(name: str, args: dict) -> list[str]:
     """Validate model-produced arguments against the real tool schema.
 
@@ -145,6 +168,72 @@ def validate_arguments(name: str, args: dict) -> list[str]:
     except jsonschema.ValidationError as exc:
         violations.append(f"{exc.json_path}: {exc.message}")
     return violations
+
+
+def _trim_lists(result: dict) -> dict | None:
+    """Shorten a discovery result by whole entries, so it stays structured
+    (the chat cards are built from it). None if it still does not fit."""
+    data = json.loads(json.dumps(result.get("data"), default=str))
+    if not isinstance(data, dict):
+        return None
+    key = next((k for k in ("restaurants", "menu")
+                if isinstance(data.get(k), list)), None)
+    if key is None:
+        return None
+    data["_truncated"] = True
+    data["note"] = ("Result shortened; use filters or pagination for the "
+                    "full list.")
+    trimmed = {**result, "data": data}
+
+    def too_big() -> bool:
+        return len(json.dumps(trimmed, default=str)) > _MAX_TOOL_RESULT_CHARS
+
+    for per_restaurant in (5, 3, 2):
+        if not too_big():
+            break
+        for entry in data.get("restaurants") or []:
+            if entry.get("matching_dishes"):
+                del entry["matching_dishes"][per_restaurant:]
+    while too_big() and len(data[key]) > 1:
+        data[key].pop()
+    return None if too_big() else trimmed
+
+
+# the user's own words for looking beyond the delivery city
+_ELSEWHERE = re.compile(
+    r"\b(any|all|other|another|different|every)\s+(of the\s+)?(city|cities|location|locations)\b"
+    r"|\b(anywhere|elsewhere|kahin bhi|kisi bhi (city|shehar))\b")
+_AGREES = re.compile(r"^\s*(yes|yeah|yep|sure|please|ok|okay|haan|go ahead)\b")
+
+
+def delivery_city_args(args: dict, user, said: list[str],
+                       previous_reply: str = "") -> tuple[dict, str | None]:
+    """Keep a restaurant search in the user's delivery city.
+
+    Another city, or city="any", is used only if the user asked for it: named
+    that city, asked to look elsewhere, or said yes to the offer to. The model
+    widening on its own is not enough. Returns (args, note for the model).
+    """
+    city = getattr(getattr(user, "profile", None), "city", None)
+    wanted = str(args.get("city") or "").strip()
+    anywhere = wanted.lower() == "any"
+    without = {k: v for k, v in args.items() if k != "city"}
+    if not city:
+        return (without if anywhere else args), None
+    if not wanted or wanted.lower() == city.lower():
+        return {**args, "city": city}, None
+    words = " ".join(said[-3:]).lower()
+    asked = (
+        (not anywhere and wanted.lower() in words)
+        or bool(_ELSEWHERE.search(words))
+        or bool(said and _AGREES.search(said[-1].lower())
+                and re.search(r"\b(city|cities)\b", previous_reply.lower()))
+    )
+    if asked:
+        return (without if anywhere else args), None
+    return {**args, "city": city}, (
+        f"Only {city}, the delivery city, was searched. Do not claim anything "
+        "about other cities; ask the user before looking there.")
 
 
 def execute_tool(name: str, args: dict, user) -> dict:
@@ -188,6 +277,9 @@ def execute_tool(name: str, args: dict, user) -> dict:
     try:
         blob = json.dumps(result, default=str)
         if len(blob) > _MAX_TOOL_RESULT_CHARS:
+            trimmed = _trim_lists(result)
+            if trimmed is not None:
+                return trimmed
             result = {
                 "success": result.get("success", True),
                 "data": {"_truncated": True,

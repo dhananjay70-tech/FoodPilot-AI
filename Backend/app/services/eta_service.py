@@ -109,6 +109,16 @@ def estimate_restaurant_eta(
     }
 
 
+def profile_coordinates(user) -> tuple[float | None, float | None]:
+    """The user's saved delivery position, or (None, None)."""
+    profile = getattr(user, "profile", None)
+    lat = getattr(profile, "latitude", None)
+    lng = getattr(profile, "longitude", None)
+    if lat is None or lng is None:
+        return None, None
+    return float(lat), float(lng)
+
+
 def estimate_cart_eta(
     session: Session,
     cart: Cart,

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
-import { listRestaurants, listRestaurantDishes, listDishes, getRestaurant } from '../services/catalogService'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { listRestaurants, listDishes, listCuisines, getRestaurant } from '../services/catalogService'
 import RestaurantCard from '../components/restaurant/RestaurantCard'
 import DishCard from '../components/restaurant/DishCard'
-import Icon from '../components/ui/Icon'
+import CitySelect from '../components/ui/CitySelect'
+import { useLocation } from '../context/LocationContext'
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 
@@ -10,59 +11,52 @@ const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 // public catalog APIs; "Add" writes to the real cart via CartContext.
 // `exploreFocus` ({tab?, restaurant?}) lets other views deep-link here —
 // e.g. the dashboard's "View Menu" passes a restaurant source_id.
-export default function ExploreView({ exploreFocus, onFocusHandled }) {
+export default function ExploreView({ exploreFocus, onFocusHandled, onViewMenu }) {
+  const { location } = useLocation()
   const [tab, setTab] = useState('restaurants')
   const [q, setQ] = useState('')
-  const [city, setCity] = useState('')
+  const [city, setCity] = useState(location.city)
   const [cuisine, setCuisine] = useState('')
   const [restaurants, setRestaurants] = useState([])
   const [dishes, setDishes] = useState([])
-  const [menuFor, setMenuFor] = useState(null) // {restaurant, dishes}
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [total, setTotal] = useState(0)
+  const [cuisines, setCuisines] = useState([])
+  const latest = useRef(0) // only the newest request may update the list
 
-  const loadRestaurants = useCallback(async () => {
+  useEffect(() => { listCuisines().then(setCuisines).catch(() => {}) }, [])
+
+  // offset 0 replaces the list; a later offset adds the next page to it
+  const load = useCallback(async (offset = 0) => {
+    const request = ++latest.current
+    const byRestaurant = tab === 'restaurants'
+    const setList = byRestaurant ? setRestaurants : setDishes
     setLoading(true); setError('')
     try {
-      const data = await listRestaurants({ q, city, cuisine, limit: 24 })
-      setRestaurants(data.items || [])
+      const data = byRestaurant
+        ? await listRestaurants({ q, city, cuisine, limit: 24, offset })
+        : await listDishes({ q, city, cuisine, limit: 48, offset })
+      if (request !== latest.current) return
+      setList((list) => (offset ? [...list, ...data.items] : data.items))
+      setTotal(data.total)
     } catch (e) {
-      setError(e.message)
+      if (request === latest.current) setError(e.message)
     } finally {
-      setLoading(false)
+      if (request === latest.current) setLoading(false)
     }
-  }, [q, city, cuisine])
+  }, [tab, q, city, cuisine])
 
-  const loadDishes = useCallback(async () => {
-    setLoading(true); setError('')
-    try {
-      const data = await listDishes({ q, limit: 48 })
-      setDishes(data.items || [])
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setLoading(false)
-    }
-  }, [q])
+  // Follow the delivery location; "All cities" or another city can still be chosen.
+  useEffect(() => { setCity(location.city) }, [location.city])
 
   useEffect(() => {
-    const t = setTimeout(() => {
-      if (tab === 'restaurants') loadRestaurants()
-      else loadDishes()
-    }, 250)
+    const t = setTimeout(() => load(), 250)
     return () => clearTimeout(t)
-  }, [tab, loadRestaurants, loadDishes])
+  }, [load])
 
-  async function openMenu(r) {
-    setLoading(true); setError('')
-    try {
-      const data = await listRestaurantDishes(r.id, { limit: 100 })
-      setMenuFor({ restaurant: r, dishes: data.items || data || [] })
-    } catch (e) {
-      setError(e.message)
-    } finally {
-      setLoading(false)
-    }
+  function openMenu(r) {
+    onViewMenu?.(r)
   }
 
   // Deep-link: open a specific restaurant's menu or a tab from elsewhere.
@@ -79,9 +73,8 @@ export default function ExploreView({ exploreFocus, onFocusHandled }) {
         setLoading(true); setError('')
         try {
           const r = await getRestaurant(exploreFocus.restaurant)
-          const data = await listRestaurantDishes(r.id, { limit: 100 })
           setTab('restaurants')
-          setMenuFor({ restaurant: r, dishes: data.items || data || [] })
+          onViewMenu?.(r)
         } catch (e) {
           setError(e.message)
         } finally {
@@ -104,8 +97,8 @@ export default function ExploreView({ exploreFocus, onFocusHandled }) {
 
       <div className="explore-controls">
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={tab === 'restaurants'} className={tab === 'restaurants' ? 'active' : ''} onClick={() => { setTab('restaurants'); setMenuFor(null) }}>Restaurants</button>
-          <button role="tab" aria-selected={tab === 'dishes'} className={tab === 'dishes' ? 'active' : ''} onClick={() => { setTab('dishes'); setMenuFor(null) }}>Dishes</button>
+          <button role="tab" aria-selected={tab === 'restaurants'} className={tab === 'restaurants' ? 'active' : ''} onClick={() => setTab('restaurants')}>Restaurants</button>
+          <button role="tab" aria-selected={tab === 'dishes'} className={tab === 'dishes' ? 'active' : ''} onClick={() => setTab('dishes')}>Dishes</button>
         </div>
         <input
           className="search-input"
@@ -114,51 +107,49 @@ export default function ExploreView({ exploreFocus, onFocusHandled }) {
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search"
         />
-        {tab === 'restaurants' && (
-          <input
-            className="search-input search-input-small"
-            placeholder="City"
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            aria-label="Filter by city"
-          />
-        )}
-        {tab === 'restaurants' && cuisine && (
-          <button className="cuisine-chip" onClick={() => setCuisine('')} aria-label="Clear cuisine filter">
-            {cuisine} <Icon name="x" size={12} />
-          </button>
-        )}
+        <CitySelect
+          className="search-input search-input-small"
+          placeholder="All cities"
+          value={city}
+          onChange={setCity}
+          aria-label="Filter by city"
+        />
+        <select className="search-input search-input-small" value={cuisine} onChange={(e) => setCuisine(e.target.value)} aria-label="Filter by cuisine">
+          <option value="">All cuisines</option>
+          {cuisines.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
       </div>
 
       {error && <div className="panel-error">{error}</div>}
       {loading && <div className="muted">Loading…</div>}
 
-      {menuFor ? (
-        <section>
-          <button className="link-btn" onClick={() => setMenuFor(null)}>← Back to restaurants</button>
-          <h2 className="menu-title">{menuFor.restaurant.name} <span className="muted">{menuFor.restaurant.cuisine} · {menuFor.restaurant.city}</span></h2>
-          <div className="dish-list">
-            {menuFor.dishes.map((d) => (
-              <DishCard key={d.id} dish={d} restaurantName={menuFor.restaurant.name} />
-            ))}
-            {menuFor.dishes.length === 0 && <p className="muted">No dishes found.</p>}
-          </div>
-        </section>
-      ) : tab === 'restaurants' ? (
+      {tab === 'restaurants' ? (
         <div className="rest-grid">
           {restaurants.map((r) => (
             <RestaurantCard key={r.id} restaurant={r} onViewMenu={openMenu} />
           ))}
-          {!loading && restaurants.length === 0 && <p className="muted">No restaurants match.</p>}
+          {!loading && restaurants.length === 0 && <p className="muted">No restaurants match{city && ` in ${city}`}.</p>}
         </div>
       ) : (
         <div className="dish-list">
           {dishes.map((d) => (
             <DishCard key={d.id} dish={d} />
           ))}
-          {!loading && dishes.length === 0 && <p className="muted">No dishes match.</p>}
+          {!loading && dishes.length === 0 && <p className="muted">No dishes match{city && ` in ${city}`}.</p>}
         </div>
       )}
+
+      {(() => {
+        const shown = tab === 'restaurants' ? restaurants.length : dishes.length
+        if (!shown) return null
+        return (
+          <div className="list-more">
+            <span className="muted">Showing {shown} of {total}</span>
+            {shown < total && <button className="btn-ghost" disabled={loading} onClick={() => load(shown)}>Load more</button>}
+          </div>
+        )
+      })()}
+
     </div>
   )
 }

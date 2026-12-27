@@ -1,0 +1,23 @@
+{
+  "_readme": [
+    "Which festival theme the landing page shows, by date in Asia/Kolkata. Edit this file on the server; no rebuild is needed.",
+    "yearly: windows as MM-DD that repeat every year (may cross into January). dates: full YYYY-MM-DD windows for festivals that move.",
+    "Higher priority wins when windows overlap. theme must be an id from src/seasonal/themes.js.",
+    "2027 lunar dates were checked against officeholidays.com and drikpanchang.com on 2026-12-27; regional dates and moon sighting can differ. The Navratri start date is an estimate. Add later years here."
+  ],
+  "festivals": [
+    { "id": "new-year", "theme": "new-year", "priority": 90, "greeting": "Happy New Year", "yearly": [["12-27", "01-02"]] },
+    { "id": "christmas", "theme": "christmas", "priority": 80, "greeting": "Merry Christmas", "yearly": [["12-15", "12-26"]] },
+    { "id": "sankranti", "theme": "sankranti", "priority": 50, "greeting": "Happy Sankranti and Pongal", "dates": [["2027-01-13", "2027-01-15"]] },
+    { "id": "republic-day", "theme": "national", "priority": 60, "greeting": "Happy Republic Day", "yearly": [["01-24", "01-26"]] },
+    { "id": "eid", "theme": "eid", "priority": 70, "greeting": "Eid Mubarak", "dates": [["2027-03-08", "2027-03-11"]] },
+    { "id": "holi", "theme": "holi", "priority": 75, "greeting": "Happy Holi", "dates": [["2027-03-19", "2027-03-23"]] },
+    { "id": "independence-day", "theme": "national", "priority": 60, "greeting": "Happy Independence Day", "yearly": [["08-12", "08-15"]] },
+    { "id": "raksha-bandhan", "theme": "rakhi", "priority": 65, "greeting": "Happy Raksha Bandhan", "dates": [["2027-08-15", "2027-08-17"]] },
+    { "id": "janmashtami", "theme": "janmashtami", "priority": 55, "greeting": "Happy Janmashtami", "dates": [["2027-08-24", "2027-08-25"]] },
+    { "id": "ganesh-chaturthi", "theme": "ganesh", "priority": 70, "greeting": "Happy Ganesh Chaturthi", "dates": [["2027-09-02", "2027-09-06"]] },
+    { "id": "onam", "theme": "onam", "priority": 65, "greeting": "Happy Onam", "dates": [["2027-09-10", "2027-09-13"]] },
+    { "id": "navratri-dussehra", "theme": "navratri", "priority": 70, "greeting": "Happy Navratri and Dussehra", "dates": [["2027-09-30", "2027-10-09"]] },
+    { "id": "diwali", "theme": "diwali", "priority": 100, "greeting": "Happy Diwali", "dates": [["2027-10-24", "2027-10-31"]] }
+  ]
+}

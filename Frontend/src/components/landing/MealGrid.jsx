@@ -1,113 +1,129 @@
+import DishImage from '../ui/DishImage'
 import Icon from '../ui/Icon'
-import { DISHES } from '../../data/mockMenu'
+import { inr } from '../../lib/format'
+import { useDishes } from './catalog'
 
-const inr = (v) => `₹${v}`
+const SHOWN = 8
 
+// Each chip maps to something the menu data really records.
 const FILTERS = [
-  { id: 'all', label: 'All' },
-  { id: 'veg', label: 'Pure Veg' },
-  { id: 'rating4', label: 'Rating 4.0+' },
-  { id: 'fast', label: 'Under 30 mins' },
-  { id: 'offers', label: 'Offers' },
-  { id: 'ai', label: 'AI Top Match', ai: true },
+  { id: 'all', label: 'All Dishes' },
+  { id: 'budget', label: '💸 Under ₹199', query: { maxPrice: '199' } },
+  { id: 'veg', label: '🟢 Veg Only', query: { vegType: 'veg' } },
+  { id: 'spicy', label: '🌶️ Spicy', keep: (d) => d.spice_level >= 4 },
+  { id: 'biryani', label: '🍛 Biryani', term: 'biryani' },
+  { id: 'paneer', label: '🧀 Paneer', term: 'paneer' },
+  { id: 'dosa', label: '🥞 Dosa', term: 'dosa' },
 ]
 
-export function filterDishes({ category, filter, search }) {
-  const q = (search || '').toLowerCase().trim()
-  return DISHES.filter((d) => {
-    if (category !== 'all' && d.category !== category) return false
-    if (filter === 'veg' && d.vegType === 'nonveg') return false
-    if (filter === 'rating4' && d.rating < 4.0) return false
-    if (filter === 'fast' && d.time > 30) return false
-    if (filter === 'offers' && !d.discount) return false
-    if (filter === 'ai' && d.aiMatch < 94) return false
-    if (q) {
-      const terms = q.split(/\s+/).filter(Boolean)
-      const hay = `${d.name} ${d.restaurant} ${d.category} ${d.cuisines} ${d.vegType}`.toLowerCase()
-      if (!terms.some((t) => hay.includes(t))) return false
-    }
-    return true
-  })
-}
+const VEG_LABEL = { veg: 'Vegetarian', egg: 'Contains egg', nonveg: 'Non-vegetarian' }
 
-// One meal card — image, AI match pill, veg dot, rating, price, ADD stepper.
-function MealCard({ dish, qty, onAdd, onQty }) {
+function MealCard({ dish, onAdd, onAgent }) {
+  const closed = dish.restaurant_is_open === false
   return (
-    <article className="lp-meal">
-      <div className="lp-meal-img">
-        <img src={dish.img} alt={dish.name} loading="lazy" />
-        <div className="lp-meal-img-fade" />
-        <span className="lp-ai-pill"><Icon name="sparkles" size={11} /> {dish.aiMatch}% Match</span>
-        {dish.discount && <span className="lp-meal-discount">{dish.discount}</span>}
+    <article className="lx-card">
+      <div className="lx-card-media">
+        <DishImage name={dish.name} sizes="(max-width: 600px) 92vw, 300px" />
+        <span className="lx-badge">{dish.prep_minutes} min prep</span>
+        {dish.rating != null && (
+          <span className="lx-rating"><Icon name="star" size={11} /> {Number(dish.rating).toFixed(1)}</span>
+        )}
       </div>
-      <div className="lp-meal-body">
-        <div className="lp-meal-title">
-          <span className={`lp-veg-dot ${dish.vegType === 'veg' ? 'veg' : 'nonveg'}`} aria-label={dish.vegType === 'veg' ? 'Vegetarian' : 'Non-vegetarian'} />
-          <h3>{dish.name}</h3>
-          <span className="lp-rating">{dish.rating} <Icon name="star" size={11} /></span>
+      <div className="lx-card-body">
+        <div className="lx-card-title">
+          <p className="lx-meta lx-rest">{dish.restaurant_name}</p>
+          <span className={`lx-veg ${dish.veg_type}`} role="img" aria-label={VEG_LABEL[dish.veg_type]} title={VEG_LABEL[dish.veg_type]} />
         </div>
-        <p className="lp-meal-restaurant">{dish.restaurant}</p>
-        <p className="lp-meal-meta">{dish.cuisines} • {dish.time}–{dish.time + 6} mins</p>
-        <div className="lp-meal-foot">
-          <div>
-            <span className="lp-meal-price">{inr(dish.price)}</span>
-            <span className="lp-meal-for2">{inr(dish.costForTwo)} for two</span>
-          </div>
-          {qty === 0 ? (
-            <button className="lp-add-btn" onClick={() => onAdd(dish.id)}>ADD +</button>
-          ) : (
-            <div className="lp-stepper">
-              <button onClick={() => onQty(dish.id, -1)} aria-label="Decrease quantity">−</button>
-              <span>{qty}</span>
-              <button onClick={() => onQty(dish.id, 1)} aria-label="Increase quantity">+</button>
-            </div>
-          )}
+        <h3>{dish.name}</h3>
+        <div className="lx-card-foot">
+          <span className="lx-price">{inr(dish.price)}</span>
+          <span className="lx-card-actions">
+            <button
+              type="button"
+              className="lx-ask"
+              onClick={() => onAgent(`Tell me about ${dish.name} from ${dish.restaurant_name}`)}
+              aria-label={`Ask AI about ${dish.name}`}
+              title="Ask AI"
+            >
+              <Icon name="sparkles" size={15} />
+            </button>
+            <button
+              type="button"
+              className="lx-btn lx-btn-primary"
+              onClick={() => onAdd(dish)}
+              disabled={closed}
+              aria-label={closed ? `${dish.name}: restaurant closed` : `Add ${dish.name} to cart`}
+            >
+              {closed ? 'Closed' : '+ Add'}
+            </button>
+          </span>
         </div>
       </div>
     </article>
   )
 }
 
-// Top Picks grid — category + pill filters + search, synced with cart qty.
-export default function MealGrid({
-  category, onCategory, filter, onFilter, search, cart, onAdd, onQty, onReset,
-}) {
-  const list = filterDishes({ category, filter, search })
+// Live menu explorer: best rated dishes, narrowed by search and one chip.
+export default function MealGrid({ search, query, onSearch, filter, onFilter, onAdd, onAgent, onReset }) {
+  const chip = FILTERS.find((f) => f.id === filter) || FILTERS[0]
+  const typed = query.trim()
+  const { data, error } = useDishes({ q: typed || chip.term || '', ...chip.query })
+
+  // one card per dish name, so eight different dishes are shown
+  const seen = new Set()
+  const list = (data?.items || [])
+    .filter((d) => !chip.keep || chip.keep(d))
+    .filter((d) => !typed || !chip.term || d.name.toLowerCase().includes(chip.term))
+    .filter((d) => typed || chip.term || (!seen.has(d.name) && seen.add(d.name)))
+    .slice(0, SHOWN)
 
   return (
-    <section id="lp-menu" className="lp-section lp-grid-section">
-      <div className="lp-grid-head">
-        <div>
-          <h2>Top Picks Near <span>{' '}You</span></h2>
-          <p>Showing {list.length} restaurant{list.length === 1 ? '' : 's'} &amp; signature meals</p>
+    <section id="lp-menu" className="lx-band lx-explorer" aria-labelledby="lx-dish-title">
+      <div className="lx-wrap lx-reveal">
+        <div className="lx-head">
+          <div>
+            <p className="lx-tag"><Icon name="flame" size={13} /> Live Menu Explorer</p>
+            <h2 id="lx-dish-title">Handpicked dishes</h2>
+            <p>Filter by diet, taste or budget. Add to your cart or ask the AI Agent about a dish.</p>
+          </div>
+          <label className="lx-search">
+            <Icon name="search" size={16} />
+            <input
+              type="search"
+              placeholder="Search biryani, dosa, paneer…"
+              value={search}
+              onChange={(e) => onSearch(e.target.value)}
+              aria-label="Search dishes"
+            />
+          </label>
         </div>
-        <div className="lp-filters">
+
+        <div className="lx-pills" role="group" aria-label="Dish filters">
           {FILTERS.map((f) => (
-            <button
-              key={f.id}
-              className={`lp-filter ${filter === f.id ? 'active' : ''} ${f.ai ? 'ai' : ''}`}
-              onClick={() => onFilter(f.id)}
-            >
-              {f.ai && <Icon name="sparkles" size={12} />} {f.label}
+            <button key={f.id} type="button" aria-pressed={filter === f.id} onClick={() => onFilter(f.id)}>
+              {f.label}
             </button>
           ))}
         </div>
-      </div>
 
-      {list.length === 0 ? (
-        <div className="lp-empty">
-          <div className="lp-empty-icon"><Icon name="utensilsCrossed" size={30} /></div>
-          <h3>No matching dishes found</h3>
-          <p>Try clearing your search or switching filters.</p>
-          <button className="lp-hero-form-btn" onClick={onReset}>Reset All Filters</button>
-        </div>
-      ) : (
-        <div className="lp-meal-grid">
-          {list.map((d) => (
-            <MealCard key={d.id} dish={d} qty={cart[d.id] || 0} onAdd={onAdd} onQty={onQty} />
-          ))}
-        </div>
-      )}
+        {error || (data && list.length === 0) ? (
+          <div className="lx-empty">
+            <h3>{error ? 'The menu could not be loaded' : 'No matching dishes found'}</h3>
+            <p>{error || 'Try clearing your search or switching filters.'}</p>
+            {!error && <button type="button" className="lx-btn lx-btn-primary" onClick={onReset}>Reset filters</button>}
+          </div>
+        ) : (
+          <div className="lx-grid">
+            {data
+              ? list.map((d) => <MealCard key={d.id} dish={d} onAdd={onAdd} onAgent={onAgent} />)
+              : Array.from({ length: 4 }, (_, i) => <div key={i} className="lx-card lx-skeleton" />)}
+          </div>
+        )}
+        <p className="lx-note">
+          Photos show the type of dish, not a particular restaurant's serving.{' '}
+          <a href={`${import.meta.env.BASE_URL}images/CREDITS.md`} target="_blank" rel="noreferrer">Photo credits</a>
+        </p>
+      </div>
     </section>
   )
 }

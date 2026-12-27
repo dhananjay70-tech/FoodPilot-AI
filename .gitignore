@@ -13,6 +13,7 @@ htmlcov/
 # Node / Frontend
 node_modules/
 dist/
+Frontend/public/vad/
 
 # Logs
 *.log
@@ -23,3 +24,6 @@ logs/
 Thumbs.db
 .vscode/
 .idea/
+
+
+Evals/nul

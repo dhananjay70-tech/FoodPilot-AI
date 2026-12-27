@@ -4,44 +4,39 @@ import Icon from '../ui/Icon'
 // returned by the backend are rendered — nothing is invented.
 
 export const TOOL_META = {
-  search_restaurants: { label: 'Restaurant search', doing: 'Searching restaurants…', done: 'Found matching restaurants.' },
-  get_menu: { label: 'Menu lookup', doing: 'Fetching menu…', done: 'Menu loaded.' },
-  add_to_cart: { label: 'Add to cart', doing: 'Adding dishes to cart…', done: 'Cart updated.' },
-  view_cart: { label: 'View cart', doing: 'Checking your cart…', done: 'Cart loaded.' },
-  preview_order: { label: 'Order preview', doing: 'Preparing order preview…', done: 'Preview ready — waiting for your confirmation.' },
-  place_order: { label: 'Place order', doing: 'Placing your order…', done: 'Order placed.' },
-  track_order: { label: 'Track order', doing: 'Tracking your order…', done: 'Order status retrieved.' },
-  cancel_order: { label: 'Cancel order', doing: 'Cancelling your order…', done: 'Order cancelled.' },
+  search_restaurants: { label: 'Restaurant search', done: 'Searched restaurants', icon: 'search' },
+  get_menu: { label: 'Menu lookup', done: 'Loaded the menu', icon: 'utensils' },
+  add_to_cart: { label: 'Add to cart', done: 'Cart updated', icon: 'plus' },
+  view_cart: { label: 'View cart', done: 'Checked your cart', icon: 'basket' },
+  preview_order: { label: 'Order preview', done: 'Summary ready', icon: 'receipt' },
+  place_order: { label: 'Place order', done: 'Order placed', icon: 'checkCircle' },
+  track_order: { label: 'Track order', done: 'Fetched order status', icon: 'bike' },
+  cancel_order: { label: 'Cancel order', done: 'Order cancelled', icon: 'x' },
 }
 
-function meta(name) {
-  return TOOL_META[name] || { label: name, doing: `${name}…`, done: 'Done.' }
+function describe(call, placed) {
+  const meta = TOOL_META[call.name] || { label: call.name, done: 'Done', icon: 'spark' }
+  if (call.error_code === 'confirmation_required') return { ...meta, state: 'wait', text: 'Waiting for your confirmation' }
+  if (!call.success) return { ...meta, state: 'err', text: call.error_code ? `Failed: ${call.error_code.replace(/_/g, ' ')}` : 'Failed' }
+  // a successful place_order without an order is the >₹2,000 second-approval step
+  if (call.name === 'place_order' && !placed) return { ...meta, state: 'wait', text: 'Needs a second confirmation' }
+  return { ...meta, state: 'ok', text: meta.done }
 }
 
-export default function ToolTrace({ toolCalls }) {
+export default function ToolTrace({ toolCalls, placed }) {
   if (!toolCalls?.length) return null
   return (
-    <div className="tool-trace">
-      {toolCalls.map((t, i) => {
-        const m = meta(t.name)
+    <ul className="tool-activity" aria-label="Actions the assistant took">
+      {toolCalls.map((call, i) => {
+        const d = describe(call, placed)
         return (
-          <details key={i} className={`trace-item ${t.success ? 'trace-ok' : 'trace-err'}`}>
-            <summary>
-              <span className="trace-icon" aria-hidden>
-                <Icon name={t.success ? 'check' : 'x'} size={12} strokeWidth={2.6} />
-              </span>
-              <span className="trace-label">{m.label}</span>
-              <span className="trace-status">
-                {t.success ? m.done : (t.error_code ? `Failed: ${t.error_code}` : 'Failed')}
-              </span>
-            </summary>
-            <div className="trace-detail">
-              {m.doing}
-              {t.error_code && <span className="trace-error-code"> · {t.error_code}</span>}
-            </div>
-          </details>
+          <li key={i} className={`tool-step is-${d.state}`}>
+            <span className="tool-step-icon"><Icon name={d.icon} size={13} strokeWidth={2.2} /></span>
+            <span className="tool-step-label">{d.label}</span>
+            <span className="tool-step-text">{d.text}</span>
+          </li>
         )
       })}
-    </div>
+    </ul>
   )
 }

@@ -1,71 +1,131 @@
-import { useState } from 'react'
+import { useEffect, useRef } from 'react'
 import Icon from '../ui/Icon'
-import { HERO_IMAGE } from '../../data/mockMenu'
+import SeasonDecor from '../../seasonal/SeasonDecor'
+import StoreBadges from './StoreBadges'
+import { useCities, useTotals } from './catalog'
 
-const CHIPS = [
-  { emoji: '🌶️', label: 'Spicy dinner under ₹250', query: 'spicy dinner' },
-  { emoji: '💪', label: 'High-protein gym lunch', query: 'protein bowl' },
-  { emoji: '🧀', label: 'Late night cheesy snacks', query: 'pizza burger' },
-  { emoji: '🍰', label: 'Sweet craving', query: 'dessert' },
-]
+// decorative backdrop only (see public/images/CREDITS.md)
+const HERO = `${import.meta.env.BASE_URL}images/hero`
 
-// Hero banner — appetite-first layout with integrated AI craving prompt.
-export default function Hero({ location, onSearch }) {
-  const [value, setValue] = useState('')
+const VIDEO = `${import.meta.env.BASE_URL}videos/hero.mp4`
 
-  function submit(e) {
-    e.preventDefault()
-    const q = value.trim()
-    if (!q) return
-    onSearch(q)
-  }
+const stillPlease = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
-  function chip(q) {
-    onSearch(q)
+// Slow rising embers and steam.
+function Embers() {
+  const ref = useRef(null)
+  useEffect(() => {
+    const canvas = ref.current
+    const ctx = canvas.getContext('2d')
+    if (!ctx || stillPlease()) return undefined
+    const resize = () => { canvas.width = canvas.offsetWidth; canvas.height = canvas.offsetHeight }
+    resize()
+    window.addEventListener('resize', resize)
+    const dots = Array.from({ length: 32 }, () => ({
+      x: Math.random(), y: Math.random(), r: Math.random() * 2.4 + 0.8,
+      v: Math.random() * 0.0007 + 0.0003, warm: Math.random() > 0.6, a: Math.random() * 0.4 + 0.1,
+    }))
+    let frame
+    const draw = () => {
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      for (const d of dots) {
+        d.y -= d.v
+        if (d.y < 0) { d.y = 1; d.x = Math.random() }
+        ctx.beginPath()
+        ctx.arc(d.x * canvas.width, d.y * canvas.height, d.r, 0, Math.PI * 2)
+        ctx.fillStyle = d.warm ? `rgba(255,160,100,${d.a})` : `rgba(255,255,255,${d.a * 0.35})`
+        ctx.fill()
+      }
+      frame = requestAnimationFrame(draw)
+    }
+    draw()
+    return () => { cancelAnimationFrame(frame); window.removeEventListener('resize', resize) }
+  }, [])
+  return <canvas ref={ref} className="lx-embers" aria-hidden="true" />
+}
+
+// Full-screen photo with a 3D content stage that follows the pointer.
+export default function Hero({ season, onAgent, onToast }) {
+  const stage = useRef(null)
+  const totals = useTotals()
+  const cities = useCities()
+
+  function tilt(e) {
+    if (e.pointerType !== 'mouse' || stillPlease()) return
+    const box = e.currentTarget.getBoundingClientRect()
+    const x = (e.clientX - box.left) / box.width - 0.5
+    const y = (e.clientY - box.top) / box.height - 0.5
+    stage.current.style.transform = `rotateY(${x * 8}deg) rotateX(${-y * 8}deg)`
   }
 
   return (
-    <section className="lp-hero">
-      <img className="lp-hero-bg" src={HERO_IMAGE} alt="Delicious food spread" />
-      <div className="lp-hero-overlay" />
-      <div className="lp-hero-content">
-        <div className="lp-hero-badge">
-          <span className="lp-live-dot" />
-          Delivering lightning-fast to <strong>{location}</strong>
-        </div>
-        <h1>
-          Craving something great?<br />
-          Let <span className="lp-gradient-text">Food Pilot AI</span> order it.
-        </h1>
-        <p>
-          Discover the best biryani, bowls, pizzas &amp; thalis near you—or tell our AI
-          your mood and budget for an instant personalized match.
-        </p>
+    <section className="lx-hero" onPointerMove={tilt} onPointerLeave={() => { stage.current.style.transform = '' }}>
+      <img
+        className="lx-hero-bg"
+        src={`${HERO}-1600.jpg`}
+        srcSet={`${HERO}-800.jpg 800w, ${HERO}-1600.jpg 1600w`}
+        sizes="100vw"
+        alt=""
+        fetchPriority="high"
+      />
+      {!stillPlease() && (
+        <video
+          className="lx-hero-bg lx-hero-video"
+          src={VIDEO}
+          autoPlay
+          loop
+          muted
+          playsInline
+          aria-hidden="true"
+          // a file that cannot play leaves the photo underneath
+          onError={(e) => { e.currentTarget.hidden = true }}
+        />
+      )}
+      <div className="lx-hero-shade" />
+      <Embers />
+      <SeasonDecor theme={season.theme} />
 
-        <form className="lp-hero-form" onSubmit={submit}>
-          <div className="lp-hero-form-field">
-            <Icon name="sparkles" size={18} className="lp-hero-form-icon" />
-            <input
-              type="text"
-              placeholder='Try: "Spicy dinner under ₹250" or "High-protein gym lunch"'
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-              aria-label="Describe what you're craving"
-            />
+      {totals && cities.length > 0 && (
+        <div className="lx-float lx-float-left">
+          <span className="lx-float-icon"><Icon name="utensils" size={18} /></span>
+          <div>
+            <small>Live menu</small>
+            <strong>{totals.dishes.toLocaleString('en-IN')} dishes</strong>
+            <span>{totals.restaurants} restaurants · {cities.length} cities</span>
           </div>
-          <button type="submit" className="lp-hero-form-btn">
-            <Icon name="wand" size={15} /> Find with AI
-          </button>
-        </form>
-
-        <div className="lp-hero-chips">
-          {CHIPS.map((c) => (
-            <button key={c.query} type="button" className="lp-hero-chip" onClick={() => chip(c.query)}>
-              {c.emoji} {c.label}
-            </button>
-          ))}
+        </div>
+      )}
+      <div className="lx-float lx-float-right">
+        <span className="lx-float-icon"><Icon name="lock" size={18} /></span>
+        <div>
+          <small>You stay in control</small>
+          <strong>You confirm every order</strong>
+          <span>Nothing is placed without your yes</span>
         </div>
       </div>
+
+      <div ref={stage} className="lx-stage">
+        <p className="lx-pill lx-depth-1">
+          <span className="lx-dot" /> {season.greeting || 'FoodPilot AI Agent · Ready when you are'}
+        </p>
+        <p className="lx-wordmark lx-depth-2">Food Pilot<i /></p>
+        <h1 className="lx-depth-2">India’s #1 AI food delivery app</h1>
+        <div className="lx-cta lx-depth-3">
+          <button type="button" className="lx-btn lx-btn-primary lx-btn-big" onClick={() => onAgent?.('')}>
+            <Icon name="sparkles" size={18} /> Order by AI Agent <span aria-hidden="true">→</span>
+          </button>
+          <a className="lx-btn lx-btn-glass lx-btn-big" href="#lp-menu">
+            <Icon name="utensils" size={16} /> Explore Menu
+          </a>
+        </div>
+        <p className="lx-hero-sub lx-depth-1">
+          Speak or type your craving. The AI searches real menus, respects your diet and
+          allergies, and fills your cart. You approve before anything is ordered.
+        </p>
+        <div className="lx-depth-1"><StoreBadges onToast={onToast} /></div>
+      </div>
+
+      <a className="lx-scroll" href="#lp-menu">Scroll down <span aria-hidden="true">⌄⌄</span></a>
     </section>
   )
 }

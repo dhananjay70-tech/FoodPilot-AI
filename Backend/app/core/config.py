@@ -32,10 +32,45 @@ class Settings(BaseSettings):
     eta_buffer_minutes: int = 10
     eta_fallback_travel_minutes: int = 20
 
-    # LLM provider (Phase 8 agent — connection verified, not yet wired in)
+    # Order tracking. Comma-separated user ids who may assign delivery partners,
+    # send rider positions and move orders forward. Empty: nobody.
+    delivery_admin_user_ids: str = ""
+    osrm_base_url: str = "https://router.project-osrm.org"
+    osrm_timeout_seconds: float = 5.0
+
+    # Primary LLM provider
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash"
     gemini_timeout_seconds: float = 30.0
+
+    # Fallback providers (used only when key and model are both set)
+    groq_api_key: str = ""
+    groq_model: str = ""
+    openrouter_api_key: str = ""
+    openrouter_model: str = ""
+    cloudflare_account_id: str = ""
+    cloudflare_api_token: str = ""
+    cloudflare_model: str = ""
+
+    # Sarvam: primary speech-to-text and text-to-speech
+    sarvam_api_key: str = ""
+    sarvam_stt_model: str = "saaras:v4"
+    sarvam_tts_model: str = "bulbul:v4-flash"
+    sarvam_stt_enabled: bool = True
+    sarvam_tts_enabled: bool = True
+    sarvam_tts_speaker_en: str = "simran_en_customer"
+    sarvam_tts_speaker_hi: str = "simran_hi_assistant"
+    sarvam_tts_speaker_hinglish: str = "simran_enhi_customer"
+
+    # backup speech-to-text (uses the Groq / Cloudflare credentials above)
+    groq_stt_model: str = "whisper-large-v3-turbo"
+    cloudflare_stt_model: str = "@cf/openai/whisper-large-v3-turbo"
+
+    ai_fallback_enabled: bool = True
+    ai_provider_timeout_seconds: float = 25.0
+    ai_provider_cooldown_seconds: float = 300.0
+    # comma-separated user ids allowed to read provider diagnostics
+    ai_diagnostics_user_ids: str = ""
 
     # Agent settings
     agent_max_iterations: int = 12

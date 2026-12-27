@@ -93,7 +93,9 @@ def list_restaurants(
         "price_band_desc": Restaurant.price_band.desc().nulls_last(),
         "city": Restaurant.city.asc(),
     }
-    stmt = stmt.order_by(sort_map.get(sort, Restaurant.name.asc()))
+    # cities and ratings repeat: without a tie-breaker, pages overlap
+    stmt = stmt.order_by(sort_map.get(sort, Restaurant.name.asc()),
+                         Restaurant.source_id, Restaurant.id)
     stmt = stmt.limit(limit).offset(offset)
 
     items = list(session.scalars(stmt))
@@ -137,3 +139,10 @@ def list_restaurant_dishes(
     return dish_service.list_dishes(
         session, restaurant_id=restaurant.id, **dish_filters
     )
+
+
+def list_cuisines(session: Session) -> list[str]:
+    return list(session.scalars(
+        select(Restaurant.cuisine).where(Restaurant.cuisine.is_not(None))
+        .distinct().order_by(Restaurant.cuisine)
+    ))

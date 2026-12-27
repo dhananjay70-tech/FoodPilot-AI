@@ -1,6 +1,10 @@
 import { useState } from 'react'
 import ToolTrace from './ToolTrace'
+import ResultCards from './ResultCards'
+import Markdown from './Markdown'
+import Icon from '../ui/Icon'
 import OrderPreview from '../orders/OrderPreview'
+import OrderConfirmation from '../orders/OrderConfirmation'
 
 function formatTime(ts) {
   try {
@@ -10,27 +14,52 @@ function formatTime(ts) {
   }
 }
 
-export default function ChatMessage({ msg, onConfirm, onDismissConfirm, confirmBusy }) {
+export default function ChatMessage({ msg, onConfirm, confirmBusy, canConfirm, onRetry, onViewOrders }) {
   const [dismissed, setDismissed] = useState(false)
   const isUser = msg.role === 'user'
+  const hasResults = !isUser && !!msg.results?.restaurants?.length
+  const hasCard = !isUser && (canConfirm || !!msg.order)
 
   return (
-    <div className={`msg ${isUser ? 'msg-user' : 'msg-assistant'}`}>
-      <div className="msg-bubble">
-        <div className="msg-text">{msg.text}</div>
-        {!isUser && msg.toolCalls?.length > 0 && <ToolTrace toolCalls={msg.toolCalls} />}
-        {!isUser && msg.requiresConfirmation && msg.confirmationId && !dismissed && (
+    <article className={`msg ${isUser ? 'msg-user' : 'msg-assistant'} ${hasResults || hasCard ? 'msg-wide' : ''}`}>
+      {!isUser && <span className="msg-avatar" aria-hidden><Icon name="sparkles" size={14} /></span>}
+      <div className="msg-body">
+        {!isUser && msg.toolCalls?.length > 0 && <ToolTrace toolCalls={msg.toolCalls} placed={msg.orderStatus === 'placed'} />}
+        <div className={`msg-bubble ${msg.isError ? 'is-error' : ''}`} role={msg.isError ? 'alert' : undefined}>
+          {isUser
+            ? <div className="msg-text" lang={msg.language === 'hi' ? 'hi' : undefined}>{msg.text}</div>
+            : <Markdown text={msg.text} lang={msg.language} />}
+          {onRetry && (
+            <button className="btn-ghost btn-small msg-retry" onClick={() => onRetry(msg)} disabled={confirmBusy}>
+              <Icon name="refresh" size={13} /> Try again
+            </button>
+          )}
+        </div>
+        {hasResults && <ResultCards results={msg.results} />}
+        {!isUser && canConfirm && (dismissed ? (
+          <button className="link-btn" onClick={() => setDismissed(false)}>Show order summary again</button>
+        ) : (
           <OrderPreview
             busy={confirmBusy}
-            onConfirm={() => onConfirm(msg.id)}
+            preview={msg.orderPreview}
+            step={msg.confirmationStep || 1}
+            onConfirm={() => onConfirm(msg)}
             onDismiss={() => setDismissed(true)}
           />
+        ))}
+        {!isUser && msg.order && (
+          <OrderConfirmation order={msg.order} justPlaced={msg.orderStatus === 'placed'} onViewOrders={onViewOrders} />
         )}
-        {msg.orderStatus === 'placed' && (
+        {!msg.order && msg.orderStatus === 'placed' && (
           <div className="order-placed-note">Order placed — check My Orders for details.</div>
         )}
+        <div className="msg-time">
+          {formatTime(msg.timestamp)}
+          {msg.language === 'hi' && ' · हिन्दी'}
+          {msg.language === 'hinglish' && ' · Hinglish'}
+          {msg.interrupted && ' · interrupted'}
+        </div>
       </div>
-      <div className="msg-time">{formatTime(msg.timestamp)}</div>
-    </div>
+    </article>
   )
 }

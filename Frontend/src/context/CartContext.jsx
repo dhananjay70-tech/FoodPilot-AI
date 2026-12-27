@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import {
   getCart, setCartItemQuantity, removeCartItem, clearCart,
+  applyCoupon as postCoupon, removeCoupon as deleteCoupon,
 } from '../services/cartService'
 import { useAuth } from './AuthContext'
 
@@ -65,9 +66,18 @@ export function CartProvider({ children }) {
     }
   }, [applyCart])
 
+  // these throw, so the coupon box can show why
+  const applyCoupon = useCallback(async (code) => {
+    applyCart(await postCoupon(code.trim()))
+  }, [applyCart])
+
+  const removeCoupon = useCallback(async () => {
+    applyCart(await deleteCoupon())
+  }, [applyCart])
+
   return (
     <CartContext.Provider
-      value={{ cart, loading, error, refresh, changeQuantity, removeItem, clear }}
+      value={{ cart, loading, error, refresh, changeQuantity, removeItem, clear, applyCoupon, removeCoupon }}
     >
       {children}
     </CartContext.Provider>

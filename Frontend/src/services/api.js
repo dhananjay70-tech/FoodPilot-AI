@@ -2,6 +2,8 @@
 // normalizes errors. The Gemini key never reaches the frontend — only the
 // backend talks to Gemini.
 
+import { describeError } from '../lib/errors'
+
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:8000'
 
 let getToken = () => localStorage.getItem('fp_token') || ''
@@ -20,24 +22,29 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { method = 'GET', body } = {}) {
+export async function api(path, { method = 'GET', body, raw, contentType, signal, asBlob = false } = {}) {
   const headers = { Accept: 'application/json' }
   const token = getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   if (body !== undefined) headers['Content-Type'] = 'application/json'
+  if (raw !== undefined) headers['Content-Type'] = contentType
 
   let res
   try {
     res = await fetch(`${API_BASE}${path}`, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      signal,
+      body: raw ?? (body !== undefined ? JSON.stringify(body) : undefined),
     })
   } catch {
-    throw new ApiError(0, 'Network error — is the backend running?')
+    if (signal?.aborted) throw new ApiError(0, 'Request cancelled')
+    throw new ApiError(0, 'Couldn’t reach the server. Check that the backend is running, then try again.')
   }
 
   if (res.status === 401 && onUnauthorized) onUnauthorized()
+
+  if (asBlob && res.ok) return res.blob()
 
   let data = null
   const text = await res.text()
@@ -45,8 +52,10 @@ export async function api(path, { method = 'GET', body } = {}) {
     try { data = JSON.parse(text) } catch { data = { detail: text } }
   }
   if (!res.ok) {
-    const detail = data?.detail ?? `HTTP ${res.status}`
-    throw new ApiError(res.status, detail)
+    const detail = data?.detail
+    const error = new ApiError(res.status, detail)
+    error.message = describeError(res.status, detail, path)
+    throw error
   }
   return data
 }

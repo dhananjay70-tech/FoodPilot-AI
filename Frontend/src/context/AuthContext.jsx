@@ -20,6 +20,11 @@ export function AuthProvider({ children }) {
     setToken(accessToken)
   }, [])
 
+  // after a change to the profile, so checkout and search see it at once
+  const refreshUser = useCallback(async () => {
+    try { setUser(await getMe()) } catch { /* the next load will catch up */ }
+  }, [])
+
   useEffect(() => {
     configureApi({
       tokenGetter: () => localStorage.getItem(TOKEN_KEY) || '',
@@ -37,7 +42,7 @@ export function AuthProvider({ children }) {
   }, [token, logout])
 
   return (
-    <AuthContext.Provider value={{ token, user, signIn, logout, ready: !!token && !!user }}>
+    <AuthContext.Provider value={{ token, user, signIn, logout, refreshUser, ready: !!token && !!user }}>
       {children}
     </AuthContext.Provider>
   )

@@ -72,7 +72,8 @@ def preview_order() -> dict:
         if not payload["items"]:
             return fail("empty_cart", "Your cart is empty — add items before previewing an order")
 
-        eta = eta_service.estimate_cart_eta(session, cart)
+        eta = eta_service.estimate_cart_eta(
+            session, cart, *eta_service.profile_coordinates(user))
 
         warnings = []
         if payload.get("budget_exceeded"):
@@ -132,6 +133,8 @@ def preview_order() -> dict:
             ],
             "items_subtotal": float(payload["items_subtotal"]),
             "delivery_fee": float(payload["delivery_fee"]),
+            "discount_amount": float(payload["discount_amount"]),
+            "coupon_code": (payload["coupon"] or {}).get("code"),
             "grand_total": float(payload["grand_total"]),
             "eta": to_jsonable(eta),
             "warnings": warnings,
@@ -183,6 +186,15 @@ def place_order(confirmation_id: str, confirm_high_value: bool = False) -> dict:
         if not payload["items"]:
             confirmation_service.invalidate_confirmation(session, record)
             return fail("empty_cart", "Your cart is empty")
+        # the approval covers one total: a coupon applied, removed or run out
+        # since the preview needs a fresh one
+        if Decimal(str(payload["grand_total"])) != record.total_amount:
+            confirmation_service.invalidate_confirmation(session, record)
+            return fail(
+                "cart_changed",
+                "The order total changed since the order summary was created. "
+                "Please preview the order again.",
+            )
 
         # Big-order second confirmation
         if (
@@ -210,7 +222,8 @@ def place_order(confirmation_id: str, confirm_high_value: bool = False) -> dict:
         # Authoritative checkout — revalidates guardrails, reprices,
         # snapshots, clears cart atomically
         try:
-            order = order_service.place_order(session, user)
+            order = order_service.place_order(
+                session, user, expected_total=record.total_amount)
         except OrderError as exc:
             return _map_order_error(exc)
 
@@ -246,7 +259,15 @@ def track_order(order_id: str | None = None) -> dict:
             try:
                 oid = uuid.UUID(order_id)
             except (ValueError, AttributeError):
-                return fail("validation_error", "order_id must be a UUID")
+                # the short number shown to users, among their own orders
+                short = order_id.strip().lstrip("#").lower()
+                recent, _ = order_service.list_orders(session, user, limit=50)
+                matches = [o["id"] for o in recent
+                           if len(short) >= 8 and str(o["id"]).startswith(short)]
+                if len(matches) != 1:
+                    return fail("validation_error",
+                                "Unknown order_id; omit it for the latest order")
+                oid = matches[0]
             payload = order_service.get_order(session, user, oid)
             if payload is None:
                 return fail("not_found", "Order not found")

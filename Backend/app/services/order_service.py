@@ -15,6 +15,7 @@ transaction, a duplicate POST /orders sees an empty cart and is rejected.
 """
 
 import uuid
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import func, select
@@ -25,9 +26,13 @@ from app.guardrails import allergens as allergen_rules
 from app.guardrails import budget as budget_rules
 from app.guardrails import diet as diet_rules
 from app.models.cart import Cart, CartItem
+from app.models.offer import CartCoupon, Coupon, CouponRedemption
 from app.models.order import Order, OrderItem
 from app.models.restaurant import Dish, Restaurant
+from app.models.tracking import OrderTracking
 from app.models.user import User
+from app.services import cart_service, coupon_service
+from app.services.eta_service import profile_coordinates
 
 
 class OrderError(Exception):
@@ -37,8 +42,13 @@ class OrderError(Exception):
         self.status_code = status_code
 
 
-def place_order(session: Session, user: User) -> Order:
-    """Convert the user's cart into an order. Returns the created Order."""
+def place_order(session: Session, user: User,
+                expected_total: Decimal | None = None) -> Order:
+    """Convert the user's cart into an order. Returns the created Order.
+
+    With `expected_total` (the total the user was shown), the order is refused
+    if the amount to charge has changed since, e.g. a coupon ran out.
+    """
     cart = session.scalar(
         select(Cart)
         .where(Cart.user_id == user.id)
@@ -123,6 +133,26 @@ def place_order(session: Session, user: User) -> Order:
     delivery_fee = Decimal(str(settings.delivery_fee)) if items else Decimal("0")
     order.total_amount = order_items_subtotal + delivery_fee
 
+    applied = session.scalar(select(CartCoupon).where(CartCoupon.cart_id == cart.id))
+    if applied is not None:
+        # lock the coupon so parallel checkouts cannot exceed its limits
+        coupon = session.scalar(
+            select(Coupon).where(Coupon.id == applied.coupon_id).with_for_update())
+        if coupon_service.rejection(session, coupon, user, order_items_subtotal) is None:
+            discount = coupon_service.discount_for(coupon, order_items_subtotal)
+            order.total_amount -= discount
+            order.coupon_redemption = CouponRedemption(
+                coupon_id=coupon.id, user_id=user.id, code=coupon.code,
+                discount_amount=discount)
+
+    if expected_total is not None and order.total_amount != expected_total:
+        total = order.total_amount
+        session.rollback()
+        raise OrderError(
+            f"The total changed to ₹{total:.2f}. Please review the order again.",
+            status_code=409,
+        )
+
     # Budget guardrail: profile budget caps the order grand total
     budget = profile.budget if profile else None
     if budget_rules.exceeds_budget(order.total_amount, budget):
@@ -132,9 +162,19 @@ def place_order(session: Session, user: User) -> Order:
             status_code=422,
         )
 
+    lat, lng = profile_coordinates(user)
+    address = None
+    if profile and profile.address:
+        parts = [profile.address, profile.locality, profile.city]
+        address = ", ".join(p for p in parts if p)
+    session.add(OrderTracking(order_id=order.id, dest_lat=lat, dest_lng=lng,
+                              delivery_address=address))
+
     # Clear the cart inside the same transaction
     for item in items:
         session.delete(item)
+    if applied is not None:
+        session.delete(applied)
 
     session.commit()
     session.refresh(order)
@@ -185,7 +225,9 @@ def build_order_payload(session: Session, order: Order) -> dict:
     items_subtotal = sum(
         (i.unit_price * i.quantity for i in items), Decimal("0")
     )
-    delivery_fee = order.total_amount - items_subtotal
+    redemption = order.coupon_redemption
+    discount = redemption.discount_amount if redemption else Decimal("0")
+    delivery_fee = order.total_amount - items_subtotal + discount
     return {
         "id": order.id,
         "status": order.status,
@@ -193,6 +235,8 @@ def build_order_payload(session: Session, order: Order) -> dict:
         "restaurant_subtotals": list(restaurant_subtotals.values()),
         "items_subtotal": items_subtotal,
         "delivery_fee": delivery_fee,
+        "discount_amount": discount,
+        "coupon_code": redemption.code if redemption else None,
         "total_amount": order.total_amount,
         "item_count": item_count,
         "created_at": order.created_at,
@@ -210,6 +254,35 @@ def get_order(session: Session, user: User, order_id: uuid.UUID) -> dict | None:
     return build_order_payload(session, order)
 
 
+def reorder(session: Session, user: User, order_id: uuid.UUID) -> dict:
+    """Put a past order's dishes back into the cart. Places no order.
+
+    Every line goes through `cart_service.add_item`, so today's price and the
+    closed-restaurant, diet and allergen rules apply; refused lines are listed.
+    """
+    order = session.scalar(
+        select(Order).where(Order.id == order_id, Order.user_id == user.id)
+    )
+    if order is None:
+        raise OrderError("Order not found", status_code=404)
+    lines = session.execute(
+        select(OrderItem.dish_id, OrderItem.dish_name, OrderItem.quantity)
+        .where(OrderItem.order_id == order.id)
+        .order_by(OrderItem.created_at)
+    ).all()
+    added: list[str] = []
+    skipped: list[dict] = []
+    for dish_id, name, quantity in lines:
+        try:
+            cart_service.add_item(session, user, str(dish_id), quantity)
+            added.append(name)
+        except cart_service.CartError as exc:
+            session.rollback()
+            skipped.append({"name": name, "reason": exc.message})
+    return {"added": added, "skipped": skipped,
+            "cart": cart_service.get_cart(session, user)}
+
+
 CANCELLABLE_STATUSES = ("placed", "confirmed")
 
 
@@ -222,6 +295,7 @@ def cancel_order(
     """
     order = session.scalar(
         select(Order).where(Order.id == order_id, Order.user_id == user.id)
+        .with_for_update(of=Order)
     )
     if order is None:
         raise OrderError("Order not found", status_code=404)
@@ -252,3 +326,49 @@ def list_orders(
         .offset(offset)
     ).all()
     return [build_order_payload(session, o) for o in orders], total
+
+
+def order_stats(session: Session, user: User, tz_offset_minutes: int = 0,
+                months: int = 6) -> dict:
+    """Counts and spend over all of the user's orders.
+
+    Cancelled orders are counted separately and never as spending. Months are
+    the caller's local ones (`tz_offset_minutes` east of UTC).
+    """
+    shift = timedelta(minutes=tz_offset_minutes)
+    local_now = datetime.now(timezone.utc) + shift
+    keys = []
+    year, month = local_now.year, local_now.month
+    for _ in range(months):
+        keys.append(f"{year:04d}-{month:02d}")
+        year, month = (year, month - 1) if month > 1 else (year - 1, 12)
+    buckets = {k: {"month": k, "orders": 0, "spent": Decimal("0")} for k in reversed(keys)}
+
+    orders = cancelled = 0
+    spent = Decimal("0")
+    rows = session.execute(
+        select(Order.created_at, Order.total_amount, Order.status)
+        .where(Order.user_id == user.id)
+    ).all()
+    for created_at, total, status in rows:
+        if status == "cancelled":
+            cancelled += 1
+            continue
+        orders += 1
+        spent += total
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        bucket = buckets.get((created_at.astimezone(timezone.utc) + shift).strftime("%Y-%m"))
+        if bucket:
+            bucket["orders"] += 1
+            bucket["spent"] += total
+    saved = session.scalar(
+        select(func.sum(CouponRedemption.discount_amount))
+        .join(Order, Order.id == CouponRedemption.order_id)
+        .where(Order.user_id == user.id, Order.status != "cancelled")
+    ) or Decimal("0")
+    return {
+        "order_count": orders, "cancelled_count": cancelled, "total_spent": spent,
+        "total_saved": saved,
+        "monthly": list(buckets.values()),
+    }

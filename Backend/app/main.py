@@ -9,15 +9,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.routes import (
+    addresses,
     agent,
     auth,
     cart,
     dishes,
     eval_token,
+    favorites,
     health,
+    location,
+    offers,
     orders,
+    payments,
     profile,
     restaurants,
+    tracking,
 )
 from app.core import database
 from app.core.config import settings
@@ -38,6 +44,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.error("Database connection check failed: %s", type(exc).__name__)
     else:
         logger.info("Database connected successfully (Supabase PostgreSQL)")
+    manager = agent.get_provider()
+    names = [p.label for p in manager.chain()]
+    if names:
+        logger.info("AI providers in priority order: %s", ", ".join(names))
+    else:
+        logger.warning("No AI provider is configured; the agent is disabled")
     yield
     logger.info("Shutting down %s", settings.app_name)
 
@@ -51,6 +63,16 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
+    # Registered before CORS so CORS wraps it: a crash then reaches the browser
+    # as a readable 500 instead of looking like the server is unreachable.
+    @app.middleware("http")
+    async def unhandled_errors(request: Request, call_next):
+        try:
+            return await call_next(request)
+        except Exception:
+            logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+            return JSONResponse(status_code=500, content={"detail": "Internal Server Error"})
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=[settings.frontend_url],
@@ -60,6 +82,7 @@ def create_app() -> FastAPI:
     )
 
     app.include_router(health.router)
+    app.include_router(location.router)
     app.include_router(auth.router)
     app.include_router(profile.router)
     app.include_router(eval_token.router)
@@ -67,6 +90,11 @@ def create_app() -> FastAPI:
     app.include_router(dishes.router)
     app.include_router(cart.router)
     app.include_router(orders.router)
+    app.include_router(tracking.router)
+    app.include_router(payments.router)
+    app.include_router(favorites.router)
+    app.include_router(addresses.router)
+    app.include_router(offers.router)
     app.include_router(agent.router)
 
     @app.get("/", tags=["root"])

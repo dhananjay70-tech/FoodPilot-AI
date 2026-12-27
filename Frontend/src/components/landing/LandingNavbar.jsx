@@ -1,54 +1,67 @@
+import { useEffect, useState } from 'react'
 import Icon from '../ui/Icon'
-import { LOCATIONS } from '../../data/mockMenu'
 
-// Sticky light navbar (pf4): location picker, live search, links, cart.
-export default function LandingNavbar({
-  location, onLocation, search, onSearch, cartCount, onSignIn, onOpenCart,
-}) {
+const LINKS = [
+  { href: '#lp-menu', label: 'Explore Dishes' },
+  { href: '#lp-restaurants', label: 'Restaurants' },
+  { href: '#lp-ai', label: 'How AI Works' },
+  { href: '#lp-features', label: 'App Features' },
+  { href: '#lp-offers', label: 'Gold', icon: 'crown' },
+]
+
+// Floating glass bar over the hero.
+export default function LandingNavbar({ onSignIn, onAgent }) {
+  const [scrolled, setScrolled] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24)
+    onScroll()
+    window.addEventListener('scroll', onScroll, { passive: true })
+    return () => window.removeEventListener('scroll', onScroll)
+  }, [])
+
+  useEffect(() => {
+    if (!open) return undefined
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [open])
+
   return (
-    <header className="lp-nav">
-      <div className="lp-nav-inner">
-        <div className="lp-nav-left">
-          <a className="lp-brand" href="#lp-top" aria-label="FoodPilot AI home">
-            <span className="lp-brand-mark"><Icon name="flame" size={20} strokeWidth={1.8} /></span>
-            <span className="lp-brand-name">Food Pilot <em>AI</em></span>
-          </a>
-          <label className="lp-location">
-            <Icon name="mapPin" size={15} />
-            <select value={location} onChange={(e) => onLocation(e.target.value)} aria-label="Select delivery location">
-              {LOCATIONS.map((l) => <option key={l} value={l}>{l}</option>)}
-            </select>
-          </label>
-        </div>
+    <header className={`lx-nav ${scrolled ? 'scrolled' : ''}`}>
+      <div className="lx-nav-inner">
+        <a className="lx-logo" href="#lp-top" aria-label="FoodPilot AI home">
+          Food Pilot <span>AI v2</span>
+        </a>
 
-        <div className="lp-search">
-          <Icon name="search" size={15} className="lp-search-icon" />
-          <input
-            type="text"
-            placeholder="Search for biryani, pizza, paneer, or ask Food Pilot AI..."
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            aria-label="Search dishes"
-          />
-          {search && (
-            <button className="lp-search-clear" onClick={() => onSearch('')} aria-label="Clear search">
-              <Icon name="x" size={14} />
-            </button>
-          )}
-        </div>
-
-        <nav className="lp-nav-right">
-          <a className="lp-nav-link" href="#lp-ai"><Icon name="sparkles" size={14} /> AI Pilot</a>
-          <a className="lp-nav-link" href="#lp-offers"><Icon name="badgePercent" size={14} /> Offers</a>
-          <button className="lp-nav-link lp-nav-signin" onClick={onSignIn}>
-            <Icon name="user" size={14} /> Sign In
-          </button>
-          <button className="lp-cart-btn" onClick={onOpenCart}>
-            <Icon name="basket" size={15} />
-            <span className="lp-cart-btn-label">Cart</span>
-            <span className="lp-cart-badge">{cartCount}</span>
-          </button>
+        <nav id="lx-nav-menu" className={`lx-nav-menu ${open ? 'open' : ''}`} aria-label="Main">
+          {LINKS.map((l) => (
+            <a key={l.href} href={l.href} onClick={() => setOpen(false)}>
+              {l.icon && <Icon name={l.icon} size={14} />} {l.label}
+            </a>
+          ))}
+          <button type="button" onClick={onSignIn}>Sign In</button>
         </nav>
+
+        <div className="lx-nav-actions">
+          <button type="button" className="lx-btn lx-btn-glass lx-nav-ai" onClick={() => onAgent?.('')}>
+            <Icon name="sparkles" size={14} /> Ask AI
+          </button>
+          <button type="button" className="lx-btn lx-btn-primary lx-nav-cart" onClick={onSignIn} aria-label="Cart (sign in to view)">
+            <Icon name="basket" size={16} /> <span>Cart</span>
+          </button>
+          <button
+            type="button"
+            className="lx-nav-toggle"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            aria-controls="lx-nav-menu"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+          >
+            <Icon name={open ? 'x' : 'menu'} size={20} />
+          </button>
+        </div>
       </div>
     </header>
   )

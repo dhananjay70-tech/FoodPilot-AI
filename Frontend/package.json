@@ -16,7 +16,11 @@
     "vite": "^8.4.5"
   },
   "dependencies": {
+    "@ricky0123/vad-web": "^0.0.31",
+    "leaflet": "^1.9.4",
+    "lucide-react": "^1.96.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-leaflet": "^5.0.0"
   }
 }

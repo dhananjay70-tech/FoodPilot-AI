@@ -206,6 +206,7 @@ duplicated business logic.
 | Module | Responsibility |
 |---|---|
 | `provider.py` | `GeminiProvider` — SDK wrapper; typed errors (invalid key, 429, 5xx, timeout, empty/MAX_TOKENS), bounded backoff on retryable errors only, `ping()` diagnostics |
+| `providers/` | Groq, OpenRouter and Cloudflare adapters (one OpenAI-compatible base) and `ProviderManager` (fallback + cooldown) |
 | `prompts.py` | System prompt: untrusted-data rules, no invented ids, order-confirmation discipline |
 | `schemas.py` | `ChatRequest`/`ChatResponse`, `Conversation`, `PendingConfirmation` |
 | `tool_registry.py` | Live MCP tool schemas → Gemini function declarations; jsonschema arg validation; executes the real `foodpilot_mcp.tools.*` functions with the request user's contextvar |
@@ -218,8 +219,30 @@ duplicated business logic.
   `{"message": "...", "conversation_id": null, "confirm_order": false}`.
   Response: `{conversation_id, message, tool_calls[], requires_confirmation,
   confirmation_id, order_status}`.
-- `GET /api/v1/agent/status` — provider diagnostics (configured/reachable/
-  model) — never exposes the API key.
+- `GET /api/v1/agent/status` — public summary (`provider`, `configured`,
+  `assistant_available`). Makes no external call.
+- `GET /api/v1/agent/status/providers` — per-provider model, cooldown, last
+  failure and latency. Bearer auth, and the user id must be listed in
+  `AI_DIAGNOSTICS_USER_IDS`.
+
+### Provider fallback
+
+Gemini → Groq → OpenRouter → Cloudflare. A provider is used only when its key
+and model are set (see `.env.example`); the model must support tool calling.
+
+| Failure | Action | Rest period |
+|---|---|---|
+| Daily quota / no credit | next provider | cooldown, or longer if asked |
+| Rate limit | one retry if asked to wait ≤5 s, else next | retry delay, or 60 s |
+| Auth, missing or incapable model | next provider | cooldown |
+| 5xx, connection, timeout | next provider | cooldown after 2 in a row |
+| Refused or oversized request, malformed reply | next provider | none |
+
+Tool errors and guardrail rejections never switch providers. If all providers
+fail before any tool succeeds, the API returns `503 ai_unavailable` and the
+turn is discarded; after a tool has succeeded, it returns a normal response
+saying so. Cooldowns are in memory and per process. Fallback providers receive
+the same conversation and dietary profile context that Gemini does.
 
 ### Order-confirmation safety (critical)
 
@@ -321,3 +344,53 @@ print(engine.connect().execute(text('select count(*) from foodpilot.restaurants'
 ```
 
 Requires `DATABASE_URL` to be set in `.env`.
+
+## Voice agent
+
+| Part | Implementation |
+|---|---|
+| VAD | Silero v5 in the browser (`@ricky0123/vad-web`); tuning in `VAD_CONFIG`, `Frontend/src/hooks/useVoice.js` |
+| Speech-to-text | `POST /api/v1/agent/transcribe` (raw WAV): Sarvam `saaras:v4` (`codemix`, auto-detect; split under 30 s), then Groq and Cloudflare Whisper |
+| Interim text | Browser `SpeechRecognition` where available (preview, and fallback if the server fails) |
+| Text-to-speech | `POST /api/v1/agent/speak` -> MP3 from Sarvam `bulbul:v4-flash`; browser `speechSynthesis` if it fails |
+| Interruption | `POST /api/v1/agent/interrupt` with the chat `request_id`: running steps finish, no new ones start |
+
+Chat responses are single JSON replies; nothing is streamed. With
+`input_mode: "voice"`, approving an order needs an explicit phrase such as
+"place the order" (a bare "ok" or "yes" is ignored). The VAD model and ONNX
+runtime are copied to `Frontend/public/vad/` by the Vite config. The microphone
+needs HTTPS or localhost.
+
+Frontend helper tests: `cd Frontend && node --test tests/*.test.js`.
+
+## Order tracking
+
+`GET /api/v1/orders/{id}/tracking` returns the delivery point, the six journey
+steps with the times they were recorded, and one journey per assigned rider
+(plus one for pickups that have no rider yet). Each journey has its pickups in
+order, the rider position (only if one was sent), the road route (OSRM) and an
+estimate. Restaurants more than 30 km from the delivery point are listed as
+`unreachable` and never joined into a route. The customer, assigned delivery
+partners (their own part only) and admins may read it.
+
+| Endpoint (under `/api/v1/orders/{id}/tracking`) | Who | Body |
+| --- | --- | --- |
+| `PUT /destination` | customer, before pickup | `{"lat", "lng"}` |
+| `POST /partner` | admin | `{"partner_user_id", "partner_name", "partner_phone"?, "vehicle_type"?, "restaurant_ids"?}` |
+| `POST /location` | assigned partner; admin | `{"lat", "lng"}`; admin adds `"partner_user_id"` if several riders |
+| `POST /pickup` | assigned partner; admin | `{"restaurant_id"}` |
+| `POST /status` | admin; partner for pickup and delivery | `{"status"}` |
+
+`restaurant_ids` limits a rider to those pickups (default: all of them). The
+order is delivered once every rider has delivered. Admins are the user ids in
+`DELIVERY_ADMIN_USER_IDS` (blank: nobody). Nothing sends rider positions by
+itself: a rider app or GPS device has to call `/location`, about every 10
+seconds, with the partner's token. A position older than 2 minutes is shown as
+last known. The default OSRM server is a public demo for light use; point
+`OSRM_BASE_URL` elsewhere for production.
+
+The page has a simulated preview (development builds, or a frontend built with
+`VITE_TRACKING_DEMO=true`). It runs in the browser only and saves nothing.
+
+Run `alembic upgrade head` to create the `order_tracking` and `order_riders`
+tables.

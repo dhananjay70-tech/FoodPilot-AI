@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { addCartItem } from '../../services/cartService'
 import { useCart } from '../../context/CartContext'
 import Icon from '../ui/Icon'
+import FavoriteButton from '../ui/FavoriteButton'
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 
@@ -38,7 +39,7 @@ export default function DishCard({ dish, restaurantName, onAdded }) {
           {dish.jain_friendly && <span className="jain-badge">Jain</span>}
         </div>
         <div className="dish-meta">
-          {restaurantName && <span>{restaurantName}</span>}
+          {(restaurantName || dish.restaurant_name) && <span>{restaurantName || dish.restaurant_name}</span>}
           {dish.spice_level > 0 && (
             <span className="spice" title={`Spice level ${dish.spice_level}`} aria-label={`Spice level ${dish.spice_level}`}>
               {Array.from({ length: Math.min(dish.spice_level, 5) }, (_, i) => <i key={i} />)}
@@ -54,6 +55,7 @@ export default function DishCard({ dish, restaurantName, onAdded }) {
         {error && <div className="panel-error">{error}</div>}
       </div>
       <div className="dish-card-side">
+        <FavoriteButton kind="dishes" id={dish.id} name={dish.name} />
         <div className="dish-price">{inr(dish.price)}</div>
         <button className="btn-primary btn-small" onClick={add} disabled={busy || dish.restaurant_is_open === false}>
           {busy ? '…' : added ? <><Icon name="check" size={13} strokeWidth={2.6} /> Added</> : 'Add'}

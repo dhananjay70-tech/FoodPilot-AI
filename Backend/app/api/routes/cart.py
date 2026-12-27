@@ -16,6 +16,7 @@ from app.schemas.commerce import (
     EtaOut,
     RestaurantSubtotal,
 )
+from app.schemas.offer import CouponApply
 from app.services import cart_service, eta_service
 from app.services.cart_service import CartError
 
@@ -32,6 +33,9 @@ def _cart_out(payload: dict) -> CartOut:
         ],
         items_subtotal=payload["items_subtotal"],
         delivery_fee=payload["delivery_fee"],
+        discount_amount=payload["discount_amount"],
+        coupon=payload["coupon"],
+        coupon_error=payload["coupon_error"],
         grand_total=payload["grand_total"],
         item_count=payload["item_count"],
         budget=payload.get("budget"),
@@ -101,6 +105,24 @@ def clear_cart(
 ) -> CartOut:
     """Remove all items from the cart."""
     return _handle(cart_service.clear_cart, db, current_user)
+
+
+@router.post("/coupon", response_model=CartOut)
+def apply_coupon(
+    payload: CouponApply,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CartOut:
+    """Apply a coupon; refused with the reason if the cart does not qualify."""
+    return _handle(cart_service.apply_coupon, db, current_user, payload.code)
+
+
+@router.delete("/coupon", response_model=CartOut)
+def remove_coupon(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> CartOut:
+    return _handle(cart_service.remove_coupon, db, current_user)
 
 
 @router.get("/eta", response_model=EtaOut)

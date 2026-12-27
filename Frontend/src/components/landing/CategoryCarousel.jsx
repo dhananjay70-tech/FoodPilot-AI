@@ -1,30 +1,36 @@
-import { CATEGORIES } from '../../data/mockMenu'
+import DishImage from '../ui/DishImage'
+import Icon from '../ui/Icon'
+import { CUISINE_PHOTO } from '../../lib/dishImages'
+import { useCuisines } from './catalog'
 
-// "What's on your mind?" — horizontal circular category carousel.
-// Clicking a category filters the meal grid below.
-export default function CategoryCarousel({ active, onSelect, onViewAll }) {
+// The cuisines the restaurants actually serve. Picking one filters the
+// restaurants and dishes below.
+export default function CategoryCarousel({ active, onSelect }) {
+  const cuisines = useCuisines()
+  const categories = [{ id: 'all', name: 'All' }, ...cuisines.map((c) => ({ id: c, name: c }))]
+
   return (
-    <section className="lp-section lp-cats">
-      <div className="lp-section-head">
-        <h2>What's on your mind?</h2>
-        <button className="lp-link-btn" onClick={onViewAll}>View All</button>
+    <section className="lx-section" aria-labelledby="lx-cats-title">
+      <div className="lx-head">
+        <h2 id="lx-cats-title">What's on your mind?</h2>
       </div>
-      <div className="lp-cat-carousel">
-        {CATEGORIES.map((cat) => {
-          const isActive = active === cat.id
-          return (
-            <button
-              key={cat.id}
-              className={`lp-cat ${isActive ? 'active' : ''}`}
-              onClick={() => onSelect(cat.id)}
-            >
-              <span className="lp-cat-img">
-                <img src={cat.img} alt={cat.name} loading="lazy" />
-              </span>
-              <span className="lp-cat-name">{cat.name}</span>
-            </button>
-          )
-        })}
+      <div className="lx-cats">
+        {categories.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            className="lx-cat"
+            aria-pressed={active === cat.id}
+            onClick={() => onSelect(cat.id)}
+          >
+            <span className="lx-cat-art">
+              {cat.id === 'all'
+                ? <Icon name="utensilsCrossed" size={30} />
+                : <DishImage name={CUISINE_PHOTO[cat.id] || cat.id} sizes="96px" alt="" />}
+            </span>
+            <span>{cat.name}</span>
+          </button>
+        ))}
       </div>
     </section>
   )

@@ -16,7 +16,7 @@ from ..context import get_current_user
 from ..errors import fail, ok
 from ..utils import to_jsonable
 
-_MAX_DISH_FILTER_ROWS = 500  # bound for dish-level restaurant search
+_MAX_DISH_FILTER_ROWS = 5000  # every matching dish: the catalog has 3000
 _MENU_PAGE = 100  # a restaurant has exactly 25 dishes; one page suffices
 
 
@@ -30,6 +30,9 @@ def _restaurant_brief(r) -> dict:
         "uuid": str(r.id),
         "name": r.name,
         "city": r.city,
+        # the dataset has no street address; say so rather than leave a gap
+        # for the model to fill
+        "address": "Address unavailable",
         "cuisine": r.cuisine,
         "rating": float(r.rating) if r.rating is not None else None,
         "is_open": r.is_open,
@@ -62,6 +65,8 @@ def _dish_brief(d, eligible: bool, reason: str | None) -> dict:
 
 def _dish_eligibility(d, user: User) -> tuple[bool, str | None]:
     """Guardrail check for a single dish against the user's profile."""
+    if d.restaurant is not None and not d.restaurant.is_open:
+        return False, "restaurant is closed and cannot take orders"
     profile = _profile(user)
     diet = profile.diet if profile else None
     user_allergens = profile.allergens if profile else None
@@ -132,7 +137,8 @@ def search_restaurants(
                 # dish-name search (e.g. "paneer biryani") returns nothing
                 # because restaurant fields don't contain dish names.
                 dishes, _ = dish_service.list_dishes(
-                    session, q=query, limit=_MAX_DISH_FILTER_ROWS
+                    session, q=query, city=city, limit=_MAX_DISH_FILTER_ROWS,
+                    max_rows=_MAX_DISH_FILTER_ROWS,
                 )
                 for d in dishes:
                     r = d.restaurant
@@ -185,6 +191,7 @@ def search_restaurants(
         dishes, _ = dish_service.list_dishes(
             session,
             q=query,
+            city=city,
             veg_type=None,
             diet=diet,
             excluded_allergens=excluded,
@@ -193,6 +200,8 @@ def search_restaurants(
             max_price=Decimal(str(max_price)) if max_price is not None else None,
             sort="rating",
             limit=_MAX_DISH_FILTER_ROWS,
+            max_rows=_MAX_DISH_FILTER_ROWS,
+            q_restaurants=True,
         )
         # apply remaining restaurant-level filters in Python on the
         # (bounded) result set — city/cuisine/veg_only/min_rating

@@ -3,7 +3,7 @@ from datetime import datetime
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 DIET_VALUES = ("veg", "jain", "eggetarian", "nonveg")
 Diet = Literal["veg", "jain", "eggetarian", "nonveg"]
@@ -41,6 +41,9 @@ class ProfileInfo(BaseModel):
     phone: str | None = None
     address: str | None = None
     city: str | None = None
+    locality: str | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
     diet: str | None = None
     allergens: list[str] | None = None
     budget: Decimal | None = None
@@ -63,6 +66,9 @@ class ProfileResponse(BaseModel):
     phone: str | None = None
     address: str | None = None
     city: str | None = None
+    locality: str | None = None
+    latitude: Decimal | None = None
+    longitude: Decimal | None = None
     diet: str | None = None
     allergens: list[str] | None = None
     budget: Decimal | None = None
@@ -73,18 +79,45 @@ class ProfileResponse(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# what people type -> the dataset's allergen tags
+_ALLERGEN_ALIASES = {
+    "tree_nuts": "tree_nut", "treenut": "tree_nut", "treenuts": "tree_nut",
+    "peanuts": "peanut", "eggs": "egg", "soya": "soy",
+}
+
+
 class ProfileUpdate(BaseModel):
     full_name: str | None = Field(default=None, min_length=1, max_length=120)
     phone: str | None = Field(default=None, max_length=20)
     address: str | None = Field(default=None, max_length=500)
     city: str | None = Field(default=None, max_length=100)
+    locality: str | None = Field(default=None, max_length=120)
+    latitude: Decimal | None = Field(default=None, ge=-90, le=90)
+    longitude: Decimal | None = Field(default=None, ge=-180, le=180)
     diet: Diet | None = None
     allergens: list[str] | None = None
     budget: Decimal | None = Field(default=None, gt=0)
+
+    @model_validator(mode="after")
+    def coords_must_be_pair(self):
+        has_lat = self.latitude is not None
+        has_lng = self.longitude is not None
+        if has_lat != has_lng:
+            raise ValueError("latitude and longitude must be provided together")
+        return self
 
     @field_validator("allergens")
     @classmethod
     def allergens_must_be_strings(cls, v: list[str] | None) -> list[str] | None:
         if v is not None and any(not isinstance(a, str) or not a.strip() for a in v):
             raise ValueError("allergens must be non-empty strings")
-        return v
+        if v is None:
+            return None
+        # store other spellings of a menu tag as the tag, or it blocks nothing
+        stored: list[str] = []
+        for value in v:
+            name = "_".join(value.strip().lower().replace("-", " ").split())
+            name = _ALLERGEN_ALIASES.get(name, name)
+            if name not in stored:
+                stored.append(name)
+        return stored

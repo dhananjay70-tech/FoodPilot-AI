@@ -39,6 +39,11 @@ from .runners.scenario_runner import load_scenarios, run_scenario
 from .schemas.evaluation_result import RunReport
 
 
+def _progress(message: str) -> None:
+    """Suites run for minutes against a remote DB; show they are alive."""
+    print(message, file=sys.stderr, flush=True)
+
+
 def _finalize(report: RunReport) -> RunReport:
     report.total = len(report.results)
     report.passed = sum(1 for r in report.results if r.passed)
@@ -61,9 +66,11 @@ def run_intents(args) -> RunReport:
                 "dataset_stats": dataset_stats(dataset)},
     )
     try:
-        for ex in examples:
+        for i, ex in enumerate(examples, 1):
+            _progress(f"[intents] case {i}/{len(examples)}")
             report.results.append(run_intent_case(ex))
     finally:
+        _progress("[intents] cleaning up eval users")
         cleanup_eval_users()
     report.metrics = {
         "expect_flag_rates": classif_metrics.flag_metrics(
@@ -91,9 +98,12 @@ def run_scenarios(args) -> RunReport:
         config={"scenarios": len(scenarios)},
     )
     try:
-        for sc in scenarios:
+        for i, sc in enumerate(scenarios, 1):
+            _progress(f"[scenarios] case {i}/{len(scenarios)}: "
+                      f"{sc.get('name', sc.get('id', '?'))}")
             report.results.append(run_scenario(sc))
     finally:
+        _progress("[scenarios] cleaning up eval users")
         cleanup_eval_users()
     report.metrics = {
         "tool_usage": tool_mod.tool_metrics(

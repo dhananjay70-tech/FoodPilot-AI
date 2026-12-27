@@ -7,9 +7,10 @@ Wraps `google.genai` with:
 - normalized response objects for the orchestrator
 """
 
+import re
 import time
-from dataclasses import dataclass, field
 
+import httpx
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types
@@ -23,31 +24,65 @@ from .exceptions import (
     ProviderNotConfiguredError,
     ProviderTimeoutError,
     ProviderUnavailableError,
+    QuotaExhaustedError,
     RateLimitError,
 )
+from .providers.base import FunctionCall, ModelTurn
 
 # Bounded retry policy: idempotent LLM calls only (the provider call itself
 # never mutates user data — tool execution happens outside this class).
 _MAX_RETRIES = 2
 _BACKOFF_BASE_SECONDS = 1.0
+# Never sleep longer than this for a single retry, even if upstream asks.
+_MAX_RETRY_DELAY_SECONDS = 60.0
+
+# Gemini quota metric names that indicate a daily/project cap rather than
+# a per-minute rate limit.
+_DAILY_QUOTA_MARKERS = (
+    "per_day", "per day", "daily", "perday",
+    "generate_requests_per_model_per_day",
+    "generate_content_free_tier_requests",
+)
 
 
-@dataclass
-class FunctionCall:
-    name: str
-    args: dict
-    call_id: str | None = None
+def _error_detail(exc: Exception) -> str:
+    return " ".join(str(getattr(exc, a, "") or "")
+                    for a in ("message", "details", "args")).lower()
 
 
-@dataclass
-class ModelTurn:
-    """Normalized model response."""
+def _retry_after_seconds(exc: Exception) -> float | None:
+    """Best-effort Retry-After extraction; never trusts huge values."""
+    # google-genai APIError may carry retry_delay or an httpx response
+    for attr in ("retry_delay", "retry_after"):
+        val = getattr(exc, attr, None)
+        if val is None:
+            continue
+        try:
+            if hasattr(val, "total_seconds"):
+                return float(val.total_seconds())
+            return float(val)
+        except (TypeError, ValueError):
+            continue
+    resp = getattr(exc, "response", None)
+    headers = getattr(resp, "headers", None)
+    if headers:
+        try:
+            raw = headers.get("retry-after") or headers.get("Retry-After")
+            if raw is not None:
+                return float(raw)
+        except (TypeError, ValueError, AttributeError):
+            pass
+    # google.rpc.RetryInfo in the error details, e.g. 'retryDelay': '17s'
+    match = re.search(r"retrydelay\W+(\d+(?:\.\d+)?)s", _error_detail(exc))
+    return float(match.group(1)) if match else None
 
-    text: str = ""
-    function_calls: list[FunctionCall] = field(default_factory=list)
-    finish_reason: str | None = None
-    usage: dict | None = None
-    raw_content: object | None = None  # types.Content to replay (thought sigs)
+
+def _is_daily_quota(exc: Exception) -> bool:
+    detail = _error_detail(exc)
+    # free-tier metric names are shared by per-minute and per-day limits
+    if "perminute" in detail and "perday" not in detail:
+        return False
+    return any(k in detail for k in _DAILY_QUOTA_MARKERS)
 
 
 def _usage_dict(usage) -> dict | None:
@@ -63,6 +98,9 @@ def _usage_dict(usage) -> dict | None:
 
 class GeminiProvider:
     """Thin, testable wrapper around the official google-genai SDK."""
+
+    name = "gemini"
+    label = "Gemini"
 
     def __init__(self, api_key: str | None = None, model: str | None = None,
                  timeout: float | None = None, max_retries: int = 3):
@@ -100,6 +138,8 @@ class GeminiProvider:
 
         if name in ("APITimeoutError", "TimeoutError") or "timeout" in name.lower():
             return ProviderTimeoutError()
+        if isinstance(exc, httpx.TransportError):
+            return ProviderUnavailableError(f"Gemini connection error ({name})")
         if isinstance(exc, genai_errors.APIError) or code is not None:
             try:
                 code_int = int(code)
@@ -108,15 +148,28 @@ class GeminiProvider:
             if code_int in (401, 403) or status in ("UNAUTHENTICATED", "PERMISSION_DENIED"):
                 return InvalidAPIKeyError("Gemini rejected the API key")
             if code_int == 400:
-                return InvalidAPIKeyError(
+                error = InvalidAPIKeyError(
                     "Gemini returned HTTP 400 (invalid request or API key)"
                 )
+                detail = _error_detail(exc)
+                # a rejected request must not rest the provider like a bad key
+                if detail.strip() and "api key" not in detail \
+                        and "api_key" not in detail:
+                    error.category = "bad_request"
+                return error
             if code_int == 404 or status == "NOT_FOUND":
                 return ModelUnavailableError(
-                    f"Gemini model '{settings.gemini_model}' is unavailable"
+                    f"Gemini model is unavailable for this API key"
                 )
             if code_int == 429 or status == "RESOURCE_EXHAUSTED":
-                return RateLimitError()
+                # Distinguish daily/project quota (retrying is pointless)
+                # from a per-minute rate limit (short backoff may succeed).
+                if _is_daily_quota(exc):
+                    return QuotaExhaustedError(
+                        "Gemini quota exhausted for this project/model",
+                        retry_after=_retry_after_seconds(exc),
+                    )
+                return RateLimitError(retry_after=_retry_after_seconds(exc))
             if code_int >= 500:
                 return ProviderUnavailableError(f"Gemini HTTP {code_int}")
         # network-level failures
@@ -161,9 +214,13 @@ class GeminiProvider:
                 if mapped.retryable and attempt < self.max_retries:
                     attempt += 1
                     if isinstance(mapped, RateLimitError):
-                        # RPM quotas reset per-minute — wait long enough to
-                        # matter (bounded: 10s, 20s, 30s across retries)
-                        delay = min(60.0, 10.0 * attempt)
+                        # Honor upstream Retry-After when present, else wait
+                        # long enough for an RPM window to reset. Bounded.
+                        if mapped.retry_after is not None:
+                            delay = min(mapped.retry_after,
+                                        _MAX_RETRY_DELAY_SECONDS)
+                        else:
+                            delay = min(60.0, 10.0 * attempt)
                     else:
                         delay = _BACKOFF_BASE_SECONDS * (2 ** (attempt - 1))
                     time.sleep(delay)

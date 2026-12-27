@@ -60,7 +60,8 @@ def view_cart() -> dict:
     try:
         cart = cart_service.get_or_create_cart(session, user)
         payload = cart_service.build_cart_response(session, cart)
-        eta = eta_service.estimate_cart_eta(session, cart)
+        eta = eta_service.estimate_cart_eta(
+            session, cart, *eta_service.profile_coordinates(user))
         return ok(
             data=to_jsonable({"cart": payload, "eta": eta}),
             message="Cart retrieved",

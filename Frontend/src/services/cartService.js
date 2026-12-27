@@ -23,6 +23,18 @@ export function removeCartItem(itemId) {
   return api(`/api/v1/cart/items/${itemId}`, { method: 'DELETE' })
 }
 
+export function applyCoupon(code) {
+  return api('/api/v1/cart/coupon', { method: 'POST', body: { code } })
+}
+
+export function removeCoupon() {
+  return api('/api/v1/cart/coupon', { method: 'DELETE' })
+}
+
+export function listOffers() {
+  return api('/api/v1/offers')
+}
+
 export function clearCart() {
   return api('/api/v1/cart', { method: 'DELETE' })
 }

@@ -52,6 +52,61 @@ class TestErrorMapping:
         e = GeminiProvider._map_error(_FakeAPIError(429, "RESOURCE_EXHAUSTED"))
         assert isinstance(e, RateLimitError) and e.retryable
 
+    def test_daily_quota_not_retryable(self):
+        """429 with daily-quota markers -> QuotaExhaustedError (fail fast)."""
+        from app.agent.exceptions import QuotaExhaustedError
+
+        class DailyQuotaError(Exception):
+            code = 429
+            status = "RESOURCE_EXHAUSTED"
+            message = ("Quota exceeded for metric: generate_requests_"
+                       "per_model_per_day, limit: 250")
+
+        e = GeminiProvider._map_error(DailyQuotaError())
+        assert isinstance(e, QuotaExhaustedError)
+        assert not e.retryable
+        assert not isinstance(e, RateLimitError)
+
+    def test_retry_after_parsed_from_headers(self):
+        class Resp:
+            headers = {"retry-after": "17"}
+
+        class RetryErr(Exception):
+            code = 429
+            status = "RESOURCE_EXHAUSTED"
+            response = Resp()
+
+        e = GeminiProvider._map_error(RetryErr())
+        assert isinstance(e, RateLimitError)
+        assert e.retry_after == 17.0
+
+    def test_quota_error_not_retried(self, monkeypatch):
+        """generate() must not sleep/retry a daily-quota 429."""
+        from app.agent.exceptions import QuotaExhaustedError
+        calls = {"n": 0}
+
+        class DailyQuotaError(Exception):
+            code = 429
+            status = "RESOURCE_EXHAUSTED"
+            message = "quota per day exceeded"
+
+        class FakeModels:
+            def generate_content(self, **kw):
+                calls["n"] += 1
+                raise DailyQuotaError()
+
+        class FakeClient:
+            models = FakeModels()
+
+        p = GeminiProvider(api_key="x", model="m")
+        p._client = FakeClient()
+        slept = []
+        monkeypatch.setattr(
+            "app.agent.provider.time.sleep", lambda s: slept.append(s))
+        with pytest.raises(QuotaExhaustedError):
+            p.generate(contents=[])
+        assert calls["n"] == 1 and slept == []
+
     def test_server_error_retryable(self):
         e = GeminiProvider._map_error(_FakeAPIError(503))
         assert isinstance(e, ProviderUnavailableError) and e.retryable
@@ -478,3 +533,38 @@ class TestAgentAPI:
         body = resp.json()
         assert body["provider"] == "gemini"
         assert "api_key" not in resp.text.lower()
+
+    def test_quota_exhausted_maps_to_429(self, client, make_user):
+        """Gemini daily quota -> 429 quota_exhausted (distinct from RPM)."""
+        from app.agent.exceptions import QuotaExhaustedError, RateLimitError
+        from app.api.routes import agent as agent_route
+        from app.main import app as fastapi_app
+
+        class QuotaStub:
+            def chat(self, user, message, conversation_id=None,
+                     confirm_order=False):
+                raise QuotaExhaustedError()
+
+        class RateStub:
+            def chat(self, user, message, conversation_id=None,
+                     confirm_order=False):
+                raise RateLimitError()
+
+        account = make_user()
+        headers = {"Authorization": f"Bearer {account['token']}"}
+
+        fastapi_app.dependency_overrides[
+            agent_route.get_orchestrator] = lambda: QuotaStub()
+        resp = client.post("/api/v1/agent/chat",
+                           json={"message": "hi"}, headers=headers)
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "quota_exhausted"
+        assert "quota" in resp.json()["detail"]["message"].lower()
+
+        fastapi_app.dependency_overrides[
+            agent_route.get_orchestrator] = lambda: RateStub()
+        resp = client.post("/api/v1/agent/chat",
+                           json={"message": "hi"}, headers=headers)
+        assert resp.status_code == 429
+        assert resp.json()["detail"]["code"] == "rate_limited"
+        fastapi_app.dependency_overrides.clear()

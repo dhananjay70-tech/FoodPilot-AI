@@ -1,7 +1,10 @@
 import Icon from '../ui/Icon'
+import { useCities } from './catalog'
 
 // Zomato/Swiggy-style dark footer.
 export default function LandingFooter() {
+  const cities = useCities()
+
   return (
     <footer className="lp-footer">
       <div className="lp-footer-inner">
@@ -23,11 +26,8 @@ export default function LandingFooter() {
           <a href="#lp-top">Careers</a>
         </div>
         <div className="lp-footer-col">
-          <h4>We Deliver To</h4>
-          <a href="#lp-top">Gurugram</a>
-          <a href="#lp-top">Delhi NCR</a>
-          <a href="#lp-top">Bengaluru</a>
-          <a href="#lp-top">Mumbai</a>
+          <h4>Restaurant Cities</h4>
+          {cities.map((c) => <a key={c} href="#lp-top">{c}</a>)}
         </div>
         <div className="lp-footer-col">
           <h4>Connect</h4>

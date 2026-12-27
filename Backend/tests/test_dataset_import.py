@@ -1,5 +1,7 @@
 """Offline tests for the dataset import mapping logic (read-only dataset)."""
 
+import pytest
+
 from app.seed.dataset_import import (
     DATASET_DIR,
     dish_row,
@@ -96,3 +98,63 @@ def test_dish_row_handles_missing_allergens() -> None:
     assert row is not None
     assert row["allergens"] == []
     assert row["rating"] is None
+
+
+def test_database_matches_dataset_record_for_record() -> None:
+    """Read-only: every dataset row is stored once, unchanged, with nothing extra."""
+    from app.core.database import SessionLocal
+    from app.seed.dataset_verify import verify
+
+    with SessionLocal() as session:
+        assert verify(session) == []
+
+
+@pytest.mark.parametrize("sort", ["name", "price", "rating"])
+def test_dish_pages_cover_every_dish_exactly_once(sort):
+    """Sort keys repeat, so paging must still neither skip nor repeat a dish."""
+    from app.core.database import SessionLocal
+    from app.services import dish_service
+
+    seen = []
+    with SessionLocal() as session:
+        offset, total = 0, 1
+        while offset < total:
+            items, total = dish_service.list_dishes(
+                session, sort=sort, limit=100, offset=offset)
+            seen += [d.id for d in items]
+            offset += 100
+    assert len(seen) == len(set(seen)) == total
+
+
+def test_csv_and_json_files_say_the_same():
+    """The importer reads JSON; the CSVs, with `;` separated allergens, must agree."""
+    import csv
+
+    for name in ("restaurants", "dishes"):
+        records = load_json(f"{name}.json")
+        with open(DATASET_DIR / f"{name}.csv", encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        assert [r["id"] for r in rows] == [r["id"] for r in records]
+        for row, record in zip(rows, records):
+            for key, value in record.items():
+                text = row[key]
+                if key == "allergens":
+                    assert [a for a in text.split(";") if a] == value, row["id"]
+                elif isinstance(value, bool):
+                    assert text.lower() == str(value).lower(), (row["id"], key)
+                elif isinstance(value, (int, float)):
+                    assert float(text) == value, (row["id"], key)
+                else:
+                    assert text == value, (row["id"], key)
+
+
+def test_ids_are_exactly_the_official_ranges():
+    from app.core.database import SessionLocal
+    from app.models.restaurant import Dish, Restaurant
+    from sqlalchemy import select
+
+    with SessionLocal() as session:
+        restaurants = set(session.scalars(select(Restaurant.source_id)))
+        dishes = set(session.scalars(select(Dish.source_id)))
+    assert restaurants == {f"R{i:03d}" for i in range(1, 121)}
+    assert dishes == {f"D{i:04d}" for i in range(1, 3001)}

@@ -25,6 +25,7 @@ def _dish_out(dish) -> DishOut:
     return DishOut(
         **{c.name: getattr(dish, c.name) for c in dish.__table__.columns},
         restaurant_is_open=rest.is_open if rest else None,
+        restaurant_name=rest.name if rest else None,
     )
 
 
@@ -39,6 +40,8 @@ def list_dishes(
     min_price: Decimal | None = Query(default=None, ge=0),
     max_price: Decimal | None = Query(default=None, ge=0),
     open_only: bool = False,
+    cuisine: str | None = Query(default=None, max_length=100),
+    city: str | None = Query(default=None, max_length=100),
     allergens: str | None = Query(
         default=None,
         description="Comma-separated allergens to exclude (e.g. 'peanut,dairy')",
@@ -92,7 +95,7 @@ def list_dishes(
         db, q=q, restaurant_id=rest_uuid, veg_type=veg_type,
         jain_only=jain_only, diet=effective_diet, min_spice=min_spice,
         max_spice=max_spice, min_price=min_price, max_price=max_price,
-        open_only=open_only, excluded_allergens=excluded,
+        open_only=open_only, cuisine=cuisine, city=city, excluded_allergens=excluded,
         sort=sort, limit=limit, offset=offset,
     )
     return DishListResponse(

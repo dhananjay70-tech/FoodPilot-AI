@@ -1,8 +1,10 @@
 const LABELS = {
-  idle: 'Ready when you are',
+  idle: 'Ready',
   listening: 'Listening…',
+  hearing: 'Hearing you…',
+  interrupted: 'Interrupted — go ahead',
   thinking: 'Thinking…',
-  speaking: 'Responding…',
+  speaking: 'Speaking…',
   error: 'Something went wrong',
 }
 

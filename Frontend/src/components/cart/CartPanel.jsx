@@ -6,7 +6,7 @@ import CartSummary from './CartSummary'
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 
-export default function CartPanel({ onCheckout }) {
+export default function CartPanel({ onCheckout, checkoutLabel, checkoutHint }) {
   const { cart, loading, error, changeQuantity, removeItem, clear } = useCart()
   const [busyId, setBusyId] = useState(null)
 
@@ -54,6 +54,8 @@ export default function CartPanel({ onCheckout }) {
           cart={cart}
           inr={inr}
           onCheckout={onCheckout}
+          checkoutLabel={checkoutLabel}
+          checkoutHint={checkoutHint}
         />
       )}
     </aside>

@@ -367,8 +367,13 @@ void main() {
   float glow = 0.0;
   float lift = 0.0;
 
-  // LISTENING — the face warms a little.
-  glow += uListen * head * front * 0.16;
+  // BREATHING — the whole surface swells and settles, very slightly.
+  lift += 0.007 * sin(uTime * 1.25);
+
+  // LISTENING — the figure glows and gently pulses, the face most.
+  float pulse = 0.5 + 0.5 * sin(uTime * 2.8);
+  glow += uListen * (head * front * 0.2 + pulse * mix(0.12, 0.26, head));
+  lift += uListen * pulse * 0.014;
 
   // RIPPLE — a ring spreading from the middle of the face. One per
   // keystroke, and a stronger one when work finishes.
@@ -509,6 +514,12 @@ void main() {
   float wave = mix(waveform, slit, spoken);
   float mouthY = abs(aPos.y - (CHIN + 0.3));
   glow += uSpeak * step(mouthY, wave) * front * surface * mix(1.3, 0.6, spoken);
+
+  // While speaking, waves also run out from the middle across the figure.
+  float voiced = pow(0.5 + 0.5 * sin(abs(aPos.x) * 15.0 - uTime * 9.0), 3.0)
+    * (0.55 + 0.45 * babble);
+  glow += uSpeak * voiced * mix(0.6, 0.22, head);
+  lift += uSpeak * voiced * 0.04;
 
   // ERROR — the figure is cut into slices, and a few at a time slip
   // sideways and flare, several times a second.
@@ -873,6 +884,7 @@ void main() {
   light *= 1.0 - mix(inside * uOccOn.x * (1.0 - hugW), deep * armC.z, isLimb);
 
   vColor = mix(vec3(1.0), vec3(1.0, 0.72, 0.44), armC.y * isHand);
+  vColor = mix(vColor, vec3(1.0, 0.42, 0.38), uGlitch * 0.75);
 
   // Grains barely change size with brightness; light is carried by how
   // opaque each one is and by how many overlap.
@@ -970,8 +982,8 @@ function createFigure(canvas, { reduced, pointer, level, rig, mouth }) {
     const rings = 18000;
     // Per arm: the tube, then the hand. The hand needs enough grains to draw a
     // line clean across a page.
-    const tube = 3600;
-    const handGrains = 5000;
+    const tube = rig ? 3600 : 0;
+    const handGrains = rig ? 5000 : 0;
     const limbs = 2 * (tube + handGrains);
     const count = surface + eyes + rings + limbs;
     const limbStart = surface + eyes + rings;
@@ -1082,6 +1094,8 @@ function createFigure(canvas, { reduced, pointer, level, rig, mouth }) {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     gl.clearColor(0, 0, 0, 0);
     let state = "idle";
+    let settled = false;
+    let upload = true;
     let frame = { width: 0, height: 0, cx: 0, cy: 0, unit: 100 };
     let dpr = 1;
     let time = 0;
@@ -1099,16 +1113,23 @@ function createFigure(canvas, { reduced, pointer, level, rig, mouth }) {
     let rippleStrength = 0;
     let loud = 0;
     const step = (dt) => {
-        // Springs.
+        // Springs. Once every grain has arrived there is nothing to simulate.
         const damp = Math.exp(-dt * 7);
         const tp = target.pos;
-        for (let i = 0; i < count; i++) {
+        let energy = 0;
+        for (let i = 0; !settled && i < count; i++) {
             const k = stiff[i] * dt;
             for (let j = i * 3, end = j + 3; j < end; j++) {
                 const v = (vel[j] + (tp[j] - pos[j]) * k) * damp;
                 vel[j] = v;
                 pos[j] += v * dt;
+                energy = Math.max(energy, Math.abs(v), Math.abs(tp[j] - pos[j]));
             }
+        }
+        if (!settled && energy < 0.002) {
+            pos.set(tp);
+            settled = true;
+            upload = true;
         }
         // State weights and pose.
         // States blend over about half a second: a change of state is never a cut.
@@ -1203,15 +1224,23 @@ function createFigure(canvas, { reduced, pointer, level, rig, mouth }) {
         gl.uniform3f(uPointer, pointerX, pointerY, presence);
         gl.uniform2f(uRipple, rippleAge, rippleStrength);
         patternUniforms.forEach((location, i) => gl.uniform1f(location, weights[i]));
-        gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
-        gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
+        if (!settled || upload) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, posBuffer);
+            gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
+            upload = false;
+        }
         gl.drawArrays(gl.POINTS, 0, count);
     };
     // The loop runs only while the canvas is on screen.
     let raf = 0;
     let last = 0;
     const tick = (now) => {
-        const dt = Math.min(0.033, (now - last) / 1000);
+        // At rest the movement is slow: half the frame rate is enough.
+        if (state === "idle" && settled && !pointer.current.on && now - last < 30) {
+            raf = requestAnimationFrame(tick);
+            return;
+        }
+        const dt = Math.min(0.034, (now - last) / 1000);
         last = now;
         time += dt;
         hugPhase += dt * clamp(rig?.current?.hugFlow ?? 0, 0, 1);
@@ -1261,6 +1290,7 @@ function createFigure(canvas, { reduced, pointer, level, rig, mouth }) {
         pulse() {
             if (reduced)
                 return;
+            settled = false;
             const tn = target.nor;
             for (let i = 0; i < count; i++) {
                 const kick = 0.5 + Math.random() * 1.1;

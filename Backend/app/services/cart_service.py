@@ -14,6 +14,7 @@ import uuid
 from decimal import Decimal
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import settings
@@ -21,8 +22,10 @@ from app.guardrails import allergens as allergen_rules
 from app.guardrails import budget as budget_rules
 from app.guardrails import diet as diet_rules
 from app.models.cart import Cart, CartItem
+from app.models.offer import CartCoupon
 from app.models.restaurant import Dish, Restaurant
 from app.models.user import User
+from app.services import coupon_service
 from app.services.dish_service import resolve_dish
 
 
@@ -36,13 +39,18 @@ class CartError(Exception):
 
 
 def get_or_create_cart(session: Session, user: User) -> Cart:
-    cart = session.scalar(
-        select(Cart).where(Cart.user_id == user.id).with_for_update()
-    )
+    user_id = user.id
+    query = select(Cart).where(Cart.user_id == user_id).with_for_update()
+    cart = session.scalar(query)
     if cart is None:
-        cart = Cart(user_id=user.id)
+        cart = Cart(user_id=user_id)
         session.add(cart)
-        session.commit()
+        try:
+            session.commit()
+        except IntegrityError:
+            # a parallel request created this user's cart first; use that one
+            session.rollback()
+            return session.scalars(query).one()
         session.refresh(cart)
     return cart
 
@@ -111,6 +119,19 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
 
     items_subtotal, delivery_fee, grand_total, item_count = cart_totals(cart.items)
 
+    # an applied coupon that no longer qualifies gives no discount, and says why
+    discount = Decimal("0")
+    coupon_out = None
+    coupon_error = None
+    applied = session.scalar(select(CartCoupon).where(CartCoupon.cart_id == cart.id))
+    if applied is not None:
+        coupon = applied.coupon
+        coupon_out = {"code": coupon.code, "description": coupon.description}
+        coupon_error = coupon_service.rejection(session, coupon, cart.user, items_subtotal)
+        if coupon_error is None:
+            discount = coupon_service.discount_for(coupon, items_subtotal)
+    grand_total -= discount
+
     # Budget guardrail: profile budget = max intended spend per order
     profile = cart.user.profile if cart.user else None
     budget = profile.budget if profile else None
@@ -122,6 +143,9 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
         "restaurant_subtotals": list(restaurant_subtotals.values()),
         "items_subtotal": items_subtotal,
         "delivery_fee": delivery_fee,
+        "discount_amount": discount,
+        "coupon": coupon_out,
+        "coupon_error": coupon_error,
         "grand_total": grand_total,
         "item_count": item_count,
         "budget": budget,
@@ -132,6 +156,36 @@ def build_cart_response(session: Session, cart: Cart) -> dict:
 def get_cart(session: Session, user: User) -> dict:
     """Return the user's cart (created empty if none exists)."""
     cart = get_or_create_cart(session, user)
+    return build_cart_response(session, cart)
+
+
+def apply_coupon(session: Session, user: User, code: str) -> dict:
+    """Attach a coupon to the cart. Replaces any coupon already there."""
+    cart = get_or_create_cart(session, user)
+    coupon = coupon_service.find(session, code)
+    if coupon is None:
+        raise CartError("That coupon code is not valid.", status_code=404)
+    applied = session.scalar(select(CartCoupon).where(CartCoupon.cart_id == cart.id))
+    if applied is not None and applied.coupon_id == coupon.id:
+        raise CartError("That coupon is already applied.", status_code=409)
+    subtotal = build_cart_response(session, cart)["items_subtotal"]
+    reason = coupon_service.rejection(session, coupon, user, subtotal)
+    if reason:
+        raise CartError(reason, status_code=409)
+    if applied is None:
+        session.add(CartCoupon(cart_id=cart.id, coupon_id=coupon.id))
+    else:
+        applied.coupon = coupon
+    session.commit()
+    return build_cart_response(session, cart)
+
+
+def remove_coupon(session: Session, user: User) -> dict:
+    cart = get_or_create_cart(session, user)
+    applied = session.scalar(select(CartCoupon).where(CartCoupon.cart_id == cart.id))
+    if applied is not None:
+        session.delete(applied)
+        session.commit()
     return build_cart_response(session, cart)
 
 

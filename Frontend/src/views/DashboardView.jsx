@@ -1,13 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import {
-  listRestaurants, listDishes, getRestaurantEta,
+  listRestaurants, listDishes, listCuisines,
 } from '../services/catalogService'
-import { listOrders } from '../services/orderService'
+import { listOrders, getOrderStats } from '../services/orderService'
+import { estimateRestaurantEta } from '../services/locationService'
+import { useLocation } from '../context/LocationContext'
 import { addCartItem } from '../services/cartService'
 import { useCart } from '../context/CartContext'
+import { ADDRESS_UNAVAILABLE } from '../lib/format'
 import { useAuth } from '../context/AuthContext'
 import Icon from '../components/ui/Icon'
 import DishCard from '../components/restaurant/DishCard'
+
+// Decorative idle particle figure for the AI assistant card.
+const ParticleAgent = lazy(() =>
+  import('../components/ui/ParticleAgent').then((m) => ({ default: m.ParticleAgent }))
+)
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 const inr0 = (v) => `₹${Math.round(Number(v ?? 0)).toLocaleString('en-IN')}`
@@ -16,18 +24,18 @@ const num = (v) => Number(v ?? 0)
 const img = (id, w = 200) =>
   `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=80`
 
-// Category circles map to REAL dataset cuisines (verified against
-// GET /api/v1/restaurants). Clicking filters Explore Food by cuisine.
-const DASH_CATEGORIES = [
-  { cuisine: 'Biryani', name: 'Biryani', img: img('photo-1563379091339-03b21ab4a4f8') },
-  { cuisine: 'North Indian', name: 'North Indian', img: img('photo-1567188040759-fb8a883dc6d8') },
-  { cuisine: 'South Indian', name: 'South Indian', img: img('photo-1668236543090-82eba5ee5976') },
-  { cuisine: 'Chinese', name: 'Chinese', img: img('photo-1525755662777-3f00b6d095ac') },
-  { cuisine: 'Healthy', name: 'Healthy', img: img('photo-1546069901-ba9599a7e63c') },
-  { cuisine: 'Seafood', name: 'Seafood', img: img('photo-1559742811-822873691521') },
-  { cuisine: 'Street Food', name: 'Street Food', img: img('photo-1504674900247-0877df9cc836') },
-  { cuisine: 'Desserts', name: 'Desserts', img: img('photo-1551024601-bec78aea704b') },
-]
+// Decorative pictures by cuisine. The list of cuisines comes from the API; one
+// without a picture here gets an icon.
+const CUISINE_ART = {
+  Biryani: img('photo-1563379091339-03b21ab4a4f8'),
+  'North Indian': img('photo-1567188040759-fb8a883dc6d8'),
+  'South Indian': img('photo-1668236543090-82eba5ee5976'),
+  Chinese: img('photo-1525755662777-3f00b6d095ac'),
+  Healthy: img('photo-1546069901-ba9599a7e63c'),
+  Seafood: img('photo-1559742811-822873691521'),
+  'Street Food': img('photo-1504674900247-0877df9cc836'),
+  Desserts: img('photo-1551024601-bec78aea704b'),
+}
 
 const QUICK_PROMPTS = [
   'Find vegetarian food near me',
@@ -95,14 +103,19 @@ function SpendChart({ buckets }) {
 export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onViewOrders, onExploreCategory }) {
   const { user } = useAuth()
   const { cart, refresh } = useCart()
-  const [orders, setOrders] = useState({ items: [], total: 0 })
+  const { location } = useLocation()
+  const [orders, setOrders] = useState([]) // newest first
+  const [stats, setStats] = useState(null) // totals over all orders
   const [restTotal, setRestTotal] = useState(0)
   const [openCount, setOpenCount] = useState(0)
   const [topRestaurants, setTopRestaurants] = useState([])
   const [etas, setEtas] = useState({})
   const [topDishes, setTopDishes] = useState([])
   const [prompt, setPrompt] = useState('')
+  const [cuisines, setCuisines] = useState([])
+  useEffect(() => { listCuisines().then(setCuisines).catch(() => {}) }, [])
   const [reorderBusy, setReorderBusy] = useState(null)
+  const [reorderError, setReorderError] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
@@ -114,29 +127,21 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
     async function load() {
       setLoading(true); setError('')
       try {
-        const [ord, restProbe, restPage1, restPage2, recommended, dishes] = await Promise.all([
-          listOrders({ limit: 100 }),
-          listRestaurants({ limit: 1 }),
-          listRestaurants({ limit: 100, offset: 0 }),
-          listRestaurants({ limit: 100, offset: 100 }),
-          listRestaurants({ sort: 'rating', isOpen: true, limit: 4 }),
-          listDishes({ sort: 'rating', limit: 8 }),
+        const [ord, totals, all, open, recommended, dishes] = await Promise.all([
+          listOrders({ limit: 20 }),
+          getOrderStats(),
+          listRestaurants({ city: location.city, limit: 1 }),
+          listRestaurants({ city: location.city, isOpen: true, limit: 1 }),
+          listRestaurants({ city: location.city, sort: 'rating', isOpen: true, limit: 4 }),
+          listDishes({ city: location.city, sort: 'rating', limit: 8 }),
         ])
         if (!alive) return
-        setOrders({ items: ord.items || [], total: ord.total ?? (ord.items || []).length })
-        setRestTotal(restProbe.total ?? 0)
-        const allRest = [...(restPage1.items || []), ...(restPage2.items || [])]
-        setOpenCount(allRest.filter((r) => r.is_open).length)
-        const recs = recommended.items || []
-        setTopRestaurants(recs)
+        setOrders(ord.items || [])
+        setStats(totals)
+        setRestTotal(all.total ?? 0)
+        setOpenCount(open.total ?? 0)
+        setTopRestaurants(recommended.items || [])
         setTopDishes(dishes.items || [])
-        const etaResults = await Promise.all(
-          recs.map((r) => getRestaurantEta(r.source_id || r.id).catch(() => null))
-        )
-        if (!alive) return
-        const map = {}
-        recs.forEach((r, i) => { if (etaResults[i]) map[r.id] = etaResults[i] })
-        setEtas(map)
       } catch (e) {
         if (alive) setError(e.message)
       } finally {
@@ -145,48 +150,56 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
     }
     load()
     return () => { alive = false }
-  }, [])
+  }, [location.city])
+
+  // delivery estimates need real coordinates; without them none is shown
+  useEffect(() => {
+    const { lat, lon } = location
+    setEtas({})
+    if (lat == null || lon == null) return
+    let alive = true
+    Promise.all(topRestaurants.map((r) =>
+      estimateRestaurantEta(r.source_id || r.id, lat, lon)
+        .then((est) => (est.approximate ? null : [r.id, est]))
+        .catch(() => null),
+    )).then((found) => { if (alive) setEtas(Object.fromEntries(found.filter(Boolean))) })
+    return () => { alive = false }
+  }, [topRestaurants, location.lat, location.lon])
 
   const metrics = useMemo(() => {
-    const items = orders.items || []
-    const now = new Date()
-    const monthKey = (d) => `${d.getFullYear()}-${d.getMonth()}`
-    const curKey = monthKey(now)
+    const buckets = (stats?.monthly || []).map((m) => {
+      const [year, month] = m.month.split('-').map(Number)
+      return {
+        key: m.month, count: m.orders, spend: num(m.spent),
+        label: new Date(year, month - 1, 1).toLocaleString('en', { month: 'short' }),
+      }
+    })
+    const current = buckets[buckets.length - 1]
 
-    const buckets = []
-    for (let i = 5; i >= 0; i--) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-      buckets.push({ key: monthKey(d), label: d.toLocaleString('en', { month: 'short' }), count: 0, spend: 0 })
-    }
-    const byKey = Object.fromEntries(buckets.map((b) => [b.key, b]))
-
-    let curSpend = 0, curCount = 0, totalSpend = 0
-    for (const o of items) {
-      const spend = num(o.total_amount)
-      totalSpend += spend
-      const b = byKey[monthKey(new Date(o.created_at))]
-      if (b) { b.spend += spend; b.count += 1 }
-      if (monthKey(new Date(o.created_at)) === curKey) { curSpend += spend; curCount += 1 }
-    }
-
-    const active = items.find((o) => ACTIVE_STATUSES.includes(o.status)) || null
+    const active = orders.find((o) => ACTIVE_STATUSES.includes(o.status)) || null
     const reorderItems = []
-    for (const o of items) {
-      if (o.status !== 'delivered') continue
+    const seen = new Set()
+    for (const o of orders) {
+      if (o.status === 'cancelled') continue
       for (const it of o.items || []) {
-        if (it.dish_id && reorderItems.length < 4) {
+        if (it.dish_id && !seen.has(it.dish_id) && reorderItems.length < 4) {
+          seen.add(it.dish_id)
           reorderItems.push({ ...it, orderId: o.id })
         }
       }
-      if (reorderItems.length >= 4) break
     }
 
     return {
-      buckets, totalOrders: orders.total, totalSpend, curSpend, curCount,
-      active, reorderItems, recent: items.slice(0, 4),
-      truncated: orders.total > items.length,
+      buckets,
+      totalOrders: stats ? stats.order_count : '—',
+      totalSpend: stats ? inr0(stats.total_spent) : '—',
+      totalSaved: stats ? inr0(stats.total_saved) : '—',
+      cancelled: stats?.cancelled_count || 0,
+      curSpend: current?.spend || 0,
+      curCount: current?.count || 0,
+      active, reorderItems, recent: orders.slice(0, 4),
     }
-  }, [orders])
+  }, [orders, stats])
 
   const hour = new Date().getHours()
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
@@ -200,16 +213,19 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
 
   async function reorder(item) {
     setReorderBusy(item.dish_id)
+    setReorderError('')
     try {
       await addCartItem(item.dish_id, item.quantity || 1)
       await refresh()
       onNavigate('cart')
+    } catch (e) {
+      setReorderError(`${item.dish_name}: ${e.message}`)
     } finally {
       setReorderBusy(null)
     }
   }
 
-  if (loading && orders.items.length === 0) {
+  if (loading) {
     return <div className="view-pad"><div className="muted">Loading dashboard…</div></div>
   }
 
@@ -266,7 +282,7 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             <Icon name="box" size={17} className="kpi-icon" />
           </div>
           <div className="kpi-value">{metrics.totalOrders}</div>
-          <div className="kpi-sub"><span className="muted">{metrics.curCount} this month</span></div>
+          <div className="kpi-sub"><span className="muted">{metrics.curCount} this month{metrics.cancelled > 0 && ` · ${metrics.cancelled} cancelled not counted`}</span></div>
           <SparkBars values={metrics.buckets.map((b) => b.count)} />
         </article>
 
@@ -275,10 +291,9 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             <span className="kpi-label">Total Spending</span>
             <Icon name="trending" size={17} className="kpi-icon" />
           </div>
-          <div className="kpi-value">{inr0(metrics.totalSpend)}</div>
+          <div className="kpi-value">{metrics.totalSpend}</div>
           <div className="kpi-sub">
             <span className="muted">{inr0(metrics.curSpend)} this month</span>
-            {metrics.truncated && <span className="muted kpi-note"> · latest {orders.items.length} orders</span>}
           </div>
           <SparkBars values={metrics.buckets.map((b) => b.spend)} color="#EF4444" />
         </article>
@@ -288,8 +303,8 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             <span className="kpi-label">Total Saved</span>
             <Icon name="badgePercent" size={17} className="kpi-icon" />
           </div>
-          <div className="kpi-value kpi-empty">—</div>
-          <div className="kpi-sub"><span className="muted">Not tracked by backend yet</span></div>
+          <div className="kpi-value">{metrics.totalSaved}</div>
+          <div className="kpi-sub"><span className="muted">With coupons</span></div>
           <SparkBars values={metrics.buckets.map(() => 0)} />
         </article>
 
@@ -299,7 +314,7 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             <Icon name="clock" size={17} className="kpi-icon" />
           </div>
           <div className="kpi-value kpi-empty">—</div>
-          <div className="kpi-sub"><span className="muted">Not tracked by backend yet</span></div>
+          <div className="kpi-sub"><span className="muted">Coming soon</span></div>
           <SparkBars values={metrics.buckets.map(() => 0)} />
         </article>
       </section>
@@ -311,10 +326,12 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
           <button className="link-btn" onClick={() => onNavigate('explore')}>Explore all</button>
         </div>
         <div className="db-cat-row">
-          {DASH_CATEGORIES.map((c) => (
-            <button key={c.cuisine} className="db-cat" onClick={() => onExploreCategory(c.cuisine)}>
-              <span className="db-cat-img"><img src={c.img} alt={c.name} loading="lazy" /></span>
-              <span className="db-cat-name">{c.name}</span>
+          {cuisines.map((c) => (
+            <button key={c} className="db-cat" onClick={() => onExploreCategory(c)}>
+              <span className="db-cat-img lp-cat-icon">
+                {CUISINE_ART[c] ? <img src={CUISINE_ART[c]} alt="" loading="lazy" /> : <Icon name="utensils" size={22} />}
+              </span>
+              <span className="db-cat-name">{c}</span>
             </button>
           ))}
         </div>
@@ -325,11 +342,41 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
         <div className="dash-card-head">
           <div>
             <h3>Monthly Food Spend</h3>
-            <p className="muted db-card-sub">Last 6 months · {openCount} of {restTotal} restaurants open now</p>
+            <p className="muted db-card-sub">Last 6 months · {openCount} of {restTotal} restaurants{location.city && ` in ${location.city}`} open now</p>
           </div>
         </div>
         <SpendChart buckets={metrics.buckets} />
         <p className="muted db-card-note">Nutrition tracking isn't part of the backend yet — spend is computed from your real orders.</p>
+      </section>
+
+      {/* ---------- AI assistant card (p9) ---------- */}
+      <section className="dash-card db-ai-card">
+        <div className="db-ai-text">
+          <h3>Your Personal AI Food Assistant</h3>
+          <p className="muted">
+            Ask in plain English, Hindi or Hinglish — find restaurants, check
+            menus, manage your cart and track orders. Voice input and spoken
+            replies supported.
+          </p>
+          <div className="db-ai-actions">
+            <button className="db-hero-btn" onClick={() => onNavigate('agent')}>
+              <Icon name="spark" size={15} strokeWidth={2.2} /> Ask AI Agent
+            </button>
+            <button className="btn-ghost" onClick={() => onNavigate('agent')}>
+              Continue conversation
+            </button>
+          </div>
+          <div className="db-ai-chips">
+            {QUICK_PROMPTS.map((p) => (
+              <button key={p} className="db-chip" onClick={() => askAI(p)}>{p}</button>
+            ))}
+          </div>
+        </div>
+        <div className="db-ai-visual" aria-hidden>
+          <Suspense fallback={<div className="visual-fallback" />}>
+            <ParticleAgent state="idle" className="agent-canvas" />
+          </Suspense>
+        </div>
       </section>
 
       {/* ---------- content grid ---------- */}
@@ -340,8 +387,9 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
             <h3>Quick Reorder</h3>
             <button className="link-btn" onClick={onViewOrders}>Order history</button>
           </div>
+          {reorderError && <div className="panel-error">{reorderError}</div>}
           {metrics.reorderItems.length === 0 ? (
-            <p className="muted">No delivered orders yet — your past meals will appear here for one-tap reorder.</p>
+            <p className="muted">No orders yet — dishes you order will appear here to add again.</p>
           ) : (
             <div className="reorder-list">
               {metrics.reorderItems.map((it) => (
@@ -377,10 +425,10 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
                   <Monogram name={r.name} />
                   <div className="rec-info">
                     <strong>{r.name}</strong>
-                    <span className="muted">{r.cuisine} · {r.city} · ★ {r.rating}</span>
+                    <span className="muted">{r.cuisine} · {r.city} · {ADDRESS_UNAVAILABLE} · ★ {r.rating}</span>
                   </div>
                   <div className="rec-meta">
-                    {eta && <span className="rec-eta"><Icon name="clock" size={12} /> ~{eta.total_minutes} min</span>}
+                    {eta && <span className="rec-eta" title="Estimate: preparation time plus straight-line travel"><Icon name="clock" size={12} /> est. {eta.total_minutes} min</span>}
                     <button className="btn-ghost btn-sm" onClick={() => onViewMenu(r)}>View Menu</button>
                   </div>
                 </div>

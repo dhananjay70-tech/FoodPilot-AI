@@ -58,6 +58,12 @@ def list_restaurants(
     )
 
 
+@router.get("/cuisines", response_model=list[str])
+def list_cuisines(db: Session = Depends(get_db)) -> list[str]:
+    """Cuisines present in the catalog."""
+    return restaurant_service.list_cuisines(db)
+
+
 @router.get("/{restaurant_id}", response_model=RestaurantOut)
 def get_restaurant(
     restaurant_id: str, db: Session = Depends(get_db)
