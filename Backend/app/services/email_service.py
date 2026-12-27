@@ -1,15 +1,21 @@
-"""Sends FoodPilot's account emails through Gmail SMTP (STARTTLS).
+"""Sends FoodPilot's account emails from one Gmail account.
 
-The address and App Password come from the environment and never leave the
-server. Messages contain no text typed by a visitor, since anyone can ask for
+Over HTTPS with the Gmail API when its OAuth credentials are set (some hosts,
+such as Render's free web services, block SMTP ports), otherwise over SMTP
+(STARTTLS) with an App Password. SMTP is also tried if the API fails and an App
+Password is set. Credentials come from the environment and never reach the
+frontend. Messages contain no text typed by a visitor, since anyone can ask for
 a code to be sent to any address.
 """
 
+import base64
 import logging
 import smtplib
 import ssl
 from email.message import EmailMessage
 from email.utils import formataddr
+
+import httpx
 
 from app.core.config import settings
 
@@ -26,8 +32,53 @@ class EmailError(Exception):
     pass
 
 
+GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token"
+GMAIL_SEND_URL = "https://gmail.googleapis.com/gmail/v1/users/me/messages/send"
+
+
+def _gmail_api_credentials() -> tuple[str, str, str]:
+    # stripped: a value pasted into a host's dashboard can carry a stray newline
+    return (settings.gmail_client_id.strip(), settings.gmail_client_secret.strip(),
+            settings.gmail_refresh_token.strip())
+
+
+def _uses_gmail_api() -> bool:
+    return all(_gmail_api_credentials())
+
+
 def is_configured() -> bool:
-    return bool(settings.gmail_address and settings.gmail_app_password)
+    return bool(settings.gmail_address and (settings.gmail_app_password or _uses_gmail_api()))
+
+
+def _send_with_gmail_api(message: EmailMessage) -> None:
+    client_id, client_secret, refresh_token = _gmail_api_credentials()
+    try:
+        with httpx.Client(timeout=settings.smtp_timeout_seconds) as client:
+            token = client.post(GMAIL_TOKEN_URL, data={
+                "client_id": client_id,
+                "client_secret": client_secret,
+                "refresh_token": refresh_token,
+                "grant_type": "refresh_token",
+            })
+            token.raise_for_status()
+            client.post(
+                GMAIL_SEND_URL,
+                headers={"Authorization": f"Bearer {token.json()['access_token']}"},
+                json={"raw": base64.urlsafe_b64encode(message.as_bytes()).decode()},
+            ).raise_for_status()
+    except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
+        # only Google's short error code is logged: its messages can quote addresses
+        reason = type(exc).__name__
+        if isinstance(exc, httpx.HTTPStatusError):
+            try:
+                error = exc.response.json().get("error")
+            except ValueError:
+                error = None
+            if isinstance(error, dict):
+                error = error.get("status")
+            reason = f"Gmail API HTTP {exc.response.status_code} {error or ''}".strip()
+        logger.error("Email could not be sent: %s", reason)
+        raise EmailError("email could not be sent") from None
 
 
 def send_email(to: str, subject: str, text: str, html: str) -> None:
@@ -39,6 +90,22 @@ def send_email(to: str, subject: str, text: str, html: str) -> None:
     message["To"] = to
     message.set_content(text)
     message.add_alternative(html, subtype="html")
+    if _uses_gmail_api():
+        try:
+            _send_with_gmail_api(message)
+            return
+        except EmailError:
+            if not settings.gmail_app_password:
+                raise
+            logger.warning("Gmail API failed, trying SMTP")
+    elif any(_gmail_api_credentials()):
+        logger.warning("Gmail API is only partly configured: it needs the client id, "
+                       "client secret and refresh token. Using SMTP.")
+    _send_with_smtp(message)
+
+
+def _send_with_smtp(message: EmailMessage) -> None:
+    """Returns only once the server has accepted the message."""
     try:
         with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=settings.smtp_timeout_seconds) as smtp:
             smtp.starttls(context=ssl.create_default_context())

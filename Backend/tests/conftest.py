@@ -30,6 +30,8 @@ def outbox(monkeypatch):
     sent: list[dict] = []
     monkeypatch.setattr(settings, "gmail_address", "sender@example.com")
     monkeypatch.setattr(settings, "gmail_app_password", "not-a-real-password")
+    for name in ("gmail_client_id", "gmail_client_secret", "gmail_refresh_token"):
+        monkeypatch.setattr(settings, name, "")
     monkeypatch.setattr(email_service, "send_email",
                         lambda to, subject, text, html: sent.append(
                             {"to": to, "subject": subject, "text": text, "html": html}))

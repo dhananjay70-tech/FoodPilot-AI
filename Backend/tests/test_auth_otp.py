@@ -5,12 +5,17 @@ in-memory outbox (see conftest). Every address is unique to this run and its
 rows are removed afterwards.
 """
 
+import base64
+import json
 import re
 import smtplib
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from email import message_from_bytes, policy
+from urllib.parse import parse_qs
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, select, update
@@ -343,6 +348,7 @@ def test_gmail_smtp_uses_starttls_and_the_app_password(monkeypatch):
     monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
     monkeypatch.setattr(settings, "gmail_address", "sender@gmail.com")
     monkeypatch.setattr(settings, "gmail_app_password", "abcd efgh ijkl mnop")
+    monkeypatch.setattr(settings, "gmail_refresh_token", "")  # even if .env has one
     email_service.send_otp("to@gmail.com", "123456", "login")
     assert _FakeSMTP.log[:3] == [
         ("connect", "smtp.gmail.com", 587),
@@ -350,3 +356,84 @@ def test_gmail_smtp_uses_starttls_and_the_app_password(monkeypatch):
         ("login", "sender@gmail.com", "abcdefghijklmnop"),
     ]
     assert _FakeSMTP.log[3][1] == "to@gmail.com" and "123456" in _FakeSMTP.log[3][2]
+
+
+def _gmail_api(monkeypatch, handler):
+    """The real send_email with Gmail API credentials and a fake Google."""
+    monkeypatch.undo()
+    real = httpx.Client
+    monkeypatch.setattr(httpx, "Client",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(smtplib, "SMTP", None)  # SMTP must not be touched
+    for name, value in (("gmail_address", "sender@gmail.com"), ("gmail_app_password", ""),
+                        ("gmail_client_id", "test-client-id"),
+                        ("gmail_client_secret", "test-client-secret"),
+                        ("gmail_refresh_token", "test-refresh-token")):
+        monkeypatch.setattr(settings, name, value)
+
+
+def test_gmail_api_sends_over_https_when_configured(monkeypatch):
+    seen = []
+
+    def google(request):
+        seen.append(request)
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "at"})
+        return httpx.Response(200, json={"id": "1"})
+
+    _gmail_api(monkeypatch, google)
+    assert email_service.is_configured()
+    email_service.send_otp("to@gmail.com", "123456", "register")
+
+    token, send = seen
+    assert parse_qs(token.content.decode())["grant_type"] == ["refresh_token"]
+    assert str(send.url) == email_service.GMAIL_SEND_URL
+    assert send.headers["authorization"] == "Bearer at"
+    sent = message_from_bytes(base64.urlsafe_b64decode(json.loads(send.content)["raw"]),
+                              policy=policy.default)
+    assert sent["To"] == "to@gmail.com" and "sender@gmail.com" in sent["From"]
+    assert "123456" in sent.get_body(("plain",)).get_content()
+
+
+def test_gmail_api_failure_is_an_email_error_without_secrets_in_the_log(monkeypatch, caplog):
+    _gmail_api(monkeypatch, lambda request: httpx.Response(
+        400, json={"error": "invalid_grant", "error_description": "for sender@gmail.com"}))
+    with pytest.raises(email_service.EmailError):
+        email_service.send_otp("to@gmail.com", "123456", "register")
+    assert "invalid_grant" in caplog.text
+    for secret in ("sender@gmail.com", "to@gmail.com", "123456",
+                   "test-client-secret", "test-refresh-token"):
+        assert secret not in caplog.text.split("Email could not be sent:")[1]
+
+
+def _refused(request):
+    return httpx.Response(401, json={"error": "invalid_client"})
+
+
+def test_smtp_is_the_fallback_when_the_gmail_api_fails(monkeypatch):
+    _gmail_api(monkeypatch, _refused)
+    _FakeSMTP.log = []
+    monkeypatch.setattr(smtplib, "SMTP", _FakeSMTP)
+    monkeypatch.setattr(settings, "gmail_app_password", "abcd efgh ijkl mnop")
+    email_service.send_otp("to@gmail.com", "123456", "register")
+    assert _FakeSMTP.log[-1][:2] == ("send", "to@gmail.com")
+
+
+def test_no_success_when_the_api_and_smtp_both_fail(monkeypatch):
+    def blocked(*_, **__):
+        raise TimeoutError("port blocked")
+
+    _gmail_api(monkeypatch, _refused)
+    monkeypatch.setattr(smtplib, "SMTP", blocked)
+    monkeypatch.setattr(settings, "gmail_app_password", "abcd efgh ijkl mnop")
+    with pytest.raises(email_service.EmailError):
+        email_service.send_otp("to@gmail.com", "123456", "register")
+
+
+def test_sign_up_answers_502_and_keeps_no_code_when_gmail_refuses(client, address, monkeypatch):
+    _gmail_api(monkeypatch, _refused)
+    email = address()
+    resp = post(client, "send-otp", email=email, purpose="register")
+    assert (resp.status_code, resp.json()["detail"]["code"]) == (502, "email_failed")
+    with SessionLocal() as session:
+        assert session.scalars(select(EmailOtp).where(EmailOtp.email == email)).all() == []

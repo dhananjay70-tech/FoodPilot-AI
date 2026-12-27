@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     smtp_port: int = 587
     smtp_timeout_seconds: float = 15.0
     smtp_from_name: str = "FoodPilot AI"
+    # For hosts that block SMTP: with all three set, mail goes through the Gmail
+    # API (HTTPS) as gmail_address; the App Password is then only a fallback.
+    gmail_client_id: str = ""
+    gmail_client_secret: str = ""
+    gmail_refresh_token: str = ""
 
     # Email domains that may open a new account. Blank: any.
     auth_allowed_email_domains: str = "gmail.com,googlemail.com"
