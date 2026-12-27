@@ -1,3 +1,6 @@
+import ipaddress
+import logging
+import os
 from functools import lru_cache
 
 import jwt
@@ -37,6 +40,7 @@ from app.services.otp_service import OtpError
 from app.services.user_service import DuplicateEmailError
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+logger = logging.getLogger(__name__)
 
 WINDOW = 15 * 60
 # requests per network address in a window
@@ -55,7 +59,28 @@ def _refuse(status_code: int, message: str, code: str, retry_after: int | None =
 
 
 def _client(request: Request) -> str:
-    return request.client.host if request.client else "unknown"
+    """The network address the per-address limits count against.
+
+    On Render, public requests pass through Cloudflare, which sets
+    CF-Connecting-IP itself and refuses requests that bring their own. Render
+    also starts uvicorn with FORWARDED_ALLOW_IPS=*, so request.client there is
+    whatever X-Forwarded-For claims whenever that header is present.
+
+    Elsewhere no forwarding header is trusted here: request.client is the
+    connecting address, or what uvicorn's trusted-proxy setting made of it.
+    """
+    peer = request.client.host if request.client else "unknown"
+    if os.environ.get("RENDER") != "true":  # set by Render itself
+        return peer
+    try:
+        return str(ipaddress.ip_address(request.headers.get("cf-connecting-ip", "").strip()))
+    except ValueError:
+        pass
+    # not the public route: a claimed address must not buy a fresh allowance
+    if "x-forwarded-for" in request.headers:
+        logger.warning("Forwarded request without CF-Connecting-IP; using the shared rate limit")
+        return "unverified"
+    return peer
 
 
 def _limit(key: str, limit: int) -> None:
