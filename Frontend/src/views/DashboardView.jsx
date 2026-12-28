@@ -11,6 +11,8 @@ import { ADDRESS_UNAVAILABLE } from '../lib/format'
 import { useAuth } from '../context/AuthContext'
 import Icon from '../components/ui/Icon'
 import DishCard from '../components/restaurant/DishCard'
+import DishImage from '../components/ui/DishImage'
+import { CUISINE_FALLBACK, CUISINE_PHOTO } from '../lib/dishImages'
 
 // Decorative idle particle figure for the AI assistant card.
 const ParticleAgent = lazy(() =>
@@ -20,22 +22,6 @@ const ParticleAgent = lazy(() =>
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
 const inr0 = (v) => `₹${Math.round(Number(v ?? 0)).toLocaleString('en-IN')}`
 const num = (v) => Number(v ?? 0)
-
-const img = (id, w = 200) =>
-  `https://images.unsplash.com/${id}?auto=format&fit=crop&w=${w}&q=80`
-
-// Decorative pictures by cuisine. The list of cuisines comes from the API; one
-// without a picture here gets an icon.
-const CUISINE_ART = {
-  Biryani: img('photo-1563379091339-03b21ab4a4f8'),
-  'North Indian': img('photo-1567188040759-fb8a883dc6d8'),
-  'South Indian': img('photo-1668236543090-82eba5ee5976'),
-  Chinese: img('photo-1525755662777-3f00b6d095ac'),
-  Healthy: img('photo-1546069901-ba9599a7e63c'),
-  Seafood: img('photo-1559742811-822873691521'),
-  'Street Food': img('photo-1504674900247-0877df9cc836'),
-  Desserts: img('photo-1551024601-bec78aea704b'),
-}
 
 const QUICK_PROMPTS = [
   'Find vegetarian food near me',
@@ -329,7 +315,9 @@ export default function DashboardView({ onNavigate, onAskAgent, onViewMenu, onVi
           {cuisines.map((c) => (
             <button key={c} className="db-cat" onClick={() => onExploreCategory(c)}>
               <span className="db-cat-img lp-cat-icon">
-                {CUISINE_ART[c] ? <img src={CUISINE_ART[c]} alt="" loading="lazy" /> : <Icon name="utensils" size={22} />}
+                {CUISINE_PHOTO[c]
+                  ? <DishImage name={CUISINE_PHOTO[c]} fallbackName={CUISINE_FALLBACK[c]} sizes="64px" alt="" />
+                  : <Icon name="utensils" size={22} />}
               </span>
               <span className="db-cat-name">{c}</span>
             </button>

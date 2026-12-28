@@ -49,10 +49,10 @@ export default function FavoritesView({ onViewMenu, onNavigate }) {
         <section className="account-section">
           <h2>Dishes</h2>
           {openError && <div className="panel-error">{openError}</div>}
-          <div className="dish-list">
+          <div className="dish-grid">
             {dishes.map((d) => (
               <div key={d.id} className="fav-dish">
-                <DishCard dish={d} restaurantName={d.restaurant_name} />
+                <DishCard dish={d} restaurantName={d.restaurant_name} photo />
                 <button className="link-btn" onClick={() => openDish(d)}>View at {d.restaurant_name}</button>
               </div>
             ))}

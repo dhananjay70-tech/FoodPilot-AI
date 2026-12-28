@@ -1,7 +1,9 @@
 import { useState } from 'react'
 import { addCartItem } from '../../services/cartService'
 import { useCart } from '../../context/CartContext'
+import DishImage from '../ui/DishImage'
 import Icon from '../ui/Icon'
+import { cuisineOfDish } from '../../lib/dishImages'
 import FavoriteButton from '../ui/FavoriteButton'
 
 const inr = (v) => `₹${Number(v ?? 0).toFixed(2).replace(/\.00$/, '')}`
@@ -10,7 +12,8 @@ const VEG_LABEL = { veg: 'Veg', egg: 'Egg', nonveg: 'Non-veg' }
 
 // Dish card — used in menus and dish search. Prices come from the API;
 // "Add" hits the real cart endpoint and refreshes shared cart state.
-export default function DishCard({ dish, restaurantName, onAdded, unavailable = false }) {
+// `photo` turns the compact row into a tile with a picture of the dish.
+export default function DishCard({ dish, restaurantName, onAdded, unavailable = false, photo = false }) {
   const { refresh } = useCart()
   const [busy, setBusy] = useState(false)
   const [added, setAdded] = useState(false)
@@ -31,7 +34,12 @@ export default function DishCard({ dish, restaurantName, onAdded, unavailable = 
   }
 
   return (
-    <div className="dish-card">
+    <div className={`dish-card ${photo ? 'dish-tile' : ''}`}>
+      {photo && (
+        <div className="dish-photo">
+          <DishImage name={dish.name} cuisine={cuisineOfDish(dish.name)} sizes="(max-width: 640px) 92vw, 300px" />
+        </div>
+      )}
       <div className="dish-card-main">
         <div className="dish-name">
           {dish.name}
@@ -51,6 +59,7 @@ export default function DishCard({ dish, restaurantName, onAdded, unavailable = 
         {dish.allergens?.length > 0 && (
           <div className="allergen-tag">Contains: {dish.allergens.join(', ')}</div>
         )}
+        {photo && dish.restaurant_is_open === true && <div className="available-tag">Available now</div>}
         {dish.restaurant_is_open === false && <div className="closed-tag">Restaurant currently closed</div>}
         {error && <div className="panel-error">{error}</div>}
       </div>

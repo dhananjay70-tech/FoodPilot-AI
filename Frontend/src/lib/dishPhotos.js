@@ -12,8 +12,10 @@ export const PHOTOS = {
   'Dabeli': 'dabeli',
   'Dal Makhani': 'dal-makhani',
   'Egg Biryani': 'egg-biryani',
+  'Egg Fried Rice': 'egg-fried-rice',
   'Fish Fry': 'fish-fry',
   'Fruit Custard': 'fruit-custard',
+  'Grilled Chicken Bowl': 'grilled-chicken-bowl',
   'Gulab Jamun': 'gulab-jamun',
   'Hyderabadi Chicken Biryani': 'hyderabadi-chicken-biryani',
   'Idli Sambar': 'idli-sambar',
@@ -23,8 +25,10 @@ export const PHOTOS = {
   'Lemon Rice': 'lemon-rice',
   'Masala Dosa': 'masala-dosa',
   'Medu Vada': 'medu-vada',
+  'Millet Khichdi': 'millet-khichdi',
   'Mutton Biryani': 'mutton-biryani',
   'Mysore Masala Dosa': 'mysore-masala-dosa',
+  'Paneer Biryani': 'paneer-biryani',
   'Paneer Butter Masala': 'paneer-butter-masala',
   'Paneer Tikka Salad': 'paneer-tikka-salad',
   'Pani Puri': 'pani-puri',
@@ -35,10 +39,18 @@ export const PHOTOS = {
   'Rasmalai': 'rasmalai',
   'Rava Upma': 'rava-upma',
   'Rogan Josh': 'rogan-josh',
+  'Schezwan Fried Rice': 'schezwan-fried-rice',
   'Sprouts Chaat': 'sprouts-chaat',
   'Vada Pav': 'vada-pav',
   'Veg Dum Biryani': 'veg-dum-biryani',
   'Veg Hakka Noodles': 'veg-hakka-noodles',
   'Veg Manchurian': 'veg-manchurian',
   'Veg Thali': 'veg-thali',
+}
+
+// restaurant covers that are not a dish on the menu
+export const COVERS = {
+  'Seafood Thali': 'seafood-thali',
+  'Mangalorean Seafood Platter': 'mangalorean-seafood-platter',
+  'Fried Fish Thali': 'fried-fish-thali',
 }

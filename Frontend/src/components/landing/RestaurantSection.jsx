@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import DishImage from '../ui/DishImage'
 import Icon from '../ui/Icon'
-import { CUISINE_PHOTO } from '../../lib/dishImages'
+import { restaurantCover } from '../../lib/dishImages'
 import { useCities, useTopRestaurants } from './catalog'
 
 function RestaurantTile({ restaurant: r, onOpen }) {
   return (
     <article className="lx-card">
       <DishImage
-        name={CUISINE_PHOTO[r.cuisine] || r.cuisine}
+        {...restaurantCover(r)}
+        cuisine={r.cuisine}
         sizes="(max-width: 600px) 92vw, 300px"
         alt={`${r.cuisine} cuisine (illustrative photo)`}
       />

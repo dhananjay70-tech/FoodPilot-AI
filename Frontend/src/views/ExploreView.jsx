@@ -36,7 +36,7 @@ export default function ExploreView({ exploreFocus, onFocusHandled, onViewMenu }
     try {
       const data = byRestaurant
         ? await listRestaurants({ q, city, cuisine, limit: 24, offset })
-        : await listDishes({ q, city, cuisine, limit: 48, offset })
+        : await listDishes({ q, city, cuisine, sort: 'rating', limit: 48, offset })
       if (request !== latest.current) return
       setList((list) => (offset ? [...list, ...data.items] : data.items))
       setTotal(data.total)
@@ -131,9 +131,9 @@ export default function ExploreView({ exploreFocus, onFocusHandled, onViewMenu }
           {!loading && restaurants.length === 0 && <p className="muted">No restaurants match{city && ` in ${city}`}.</p>}
         </div>
       ) : (
-        <div className="dish-list">
+        <div className="dish-grid">
           {dishes.map((d) => (
-            <DishCard key={d.id} dish={d} />
+            <DishCard key={d.id} dish={d} photo />
           ))}
           {!loading && dishes.length === 0 && <p className="muted">No dishes match{city && ` in ${city}`}.</p>}
         </div>
