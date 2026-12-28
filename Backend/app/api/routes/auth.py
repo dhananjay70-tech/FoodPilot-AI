@@ -4,11 +4,10 @@ import os
 from functools import lru_cache
 
 import jwt
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
-from app.core import database
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.rate_limit import limiter
@@ -45,6 +44,7 @@ logger = logging.getLogger(__name__)
 WINDOW = 15 * 60
 # requests per network address in a window
 SENDS_PER_IP = 20
+SENDS_PER_IP_DAY = 100
 CHECKS_PER_IP = 40
 FAILED_LOGINS_PER_ACCOUNT = 10
 
@@ -83,16 +83,21 @@ def _client(request: Request) -> str:
     return peer
 
 
-def _limit(key: str, limit: int) -> None:
-    wait = limiter.retry_after(key, limit, WINDOW)
+def _limit(key: str, limit: int, window: int = WINDOW) -> None:
+    wait = limiter.retry_after(key, limit, window)
     if wait:
         raise _refuse(429, "Too many requests. Please wait and try again.", "rate_limited", wait)
 
 
-def _count(request: Request, kind: str, limit: int) -> None:
+def _count(request: Request, kind: str, limit: int, window: int = WINDOW) -> None:
     key = f"{kind}:{_client(request)}"
-    _limit(key, limit)
+    _limit(key, limit, window)
     limiter.hit(key)
+
+
+def _count_send(request: Request) -> None:
+    _count(request, "send", SENDS_PER_IP)
+    _count(request, "send-day", SENDS_PER_IP_DAY, 24 * 60 * 60)
 
 
 def _login_key(request: Request, email: str) -> str:
@@ -124,15 +129,6 @@ def _active_user(db: Session, email: str) -> User | None:
     return user if user is not None and user.is_active else None
 
 
-def _deliver(email: str, code: str, purpose: str) -> None:
-    """Send after responding, so timing does not show which addresses exist."""
-    try:
-        email_service.send_otp(email, code, purpose)
-    except email_service.EmailError:
-        with database.SessionLocal() as db:
-            otp_service.discard(db, email, purpose)
-
-
 def _sent() -> OtpSent:
     return OtpSent(
         message="If that address can receive a code, one is on its way.",
@@ -141,13 +137,27 @@ def _sent() -> OtpSent:
     )
 
 
-def _send_to_account(db: Session, background: BackgroundTasks, email: str, purpose: str) -> OtpSent:
-    """Sign-in and reset codes: the same answer whether or not there is an account."""
-    user = _active_user(db, email)
+def _send_code(db: Session, email: str, purpose: str, entitled: bool, note) -> OtpSent:
+    """Email a code to `email`, or `note` to it when it is not entitled to one.
+
+    Either way one email goes out before the answer, so the screen reveals
+    nothing about accounts and a failed delivery is never reported as sent.
+    """
     code = _issue(db, email, purpose)
-    if user is not None:
-        background.add_task(_deliver, email, code, purpose)
+    try:
+        if entitled:
+            email_service.send_otp(email, code, purpose)
+        else:
+            note(email)
+    except email_service.EmailError:
+        otp_service.discard(db, email, purpose)
+        raise _refuse(502, "We couldn’t send the email. Please try again.", "email_failed") from None
     return _sent()
+
+
+def _send_to_account(db: Session, email: str, purpose: str) -> OtpSent:
+    """Sign-in and reset codes, which only an active account gets."""
+    return _send_code(db, email, purpose, _active_user(db, email) is not None, email_service.send_no_account)
 
 
 @lru_cache(maxsize=1)
@@ -202,28 +212,17 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)) -> UserRes
 
 
 @router.post("/send-otp", response_model=OtpSent)
-def send_otp(payload: SendOtpRequest, request: Request, background: BackgroundTasks,
-             db: Session = Depends(get_db)) -> OtpSent:
-    _count(request, "send", SENDS_PER_IP)
+def send_otp(payload: SendOtpRequest, request: Request, db: Session = Depends(get_db)) -> OtpSent:
+    _count_send(request)
     _require_email()
     if payload.purpose == "login":
-        return _send_to_account(db, background, payload.email, "login")
+        return _send_to_account(db, payload.email, "login")
 
     allowed = [d.strip().lower() for d in settings.auth_allowed_email_domains.split(",") if d.strip()]
     if allowed and payload.email.rsplit("@", 1)[1] not in allowed:
         raise _refuse(400, f"Please use a Gmail address (name@{allowed[0]}).", "domain_not_allowed")
     exists = user_service.get_user_by_email(db, payload.email) is not None
-    code = _issue(db, payload.email, "register")
-    # both cases send one email before answering, so they look the same from outside
-    try:
-        if exists:
-            email_service.send_account_exists(payload.email)
-        else:
-            email_service.send_otp(payload.email, code, "register")
-    except email_service.EmailError:
-        otp_service.discard(db, payload.email, "register")
-        raise _refuse(502, "We couldn’t send the email. Please try again.", "email_failed") from None
-    return _sent()
+    return _send_code(db, payload.email, "register", not exists, email_service.send_account_exists)
 
 
 @router.post("/verify-otp", response_model=OtpVerified)
@@ -241,11 +240,11 @@ def verify_otp(payload: VerifyOtpRequest, request: Request, db: Session = Depend
 
 
 @router.post("/forgot-password", response_model=OtpSent)
-def forgot_password(payload: ForgotPasswordRequest, request: Request, background: BackgroundTasks,
+def forgot_password(payload: ForgotPasswordRequest, request: Request,
                     db: Session = Depends(get_db)) -> OtpSent:
-    _count(request, "send", SENDS_PER_IP)
+    _count_send(request)
     _require_email()
-    return _send_to_account(db, background, payload.email, "reset")
+    return _send_to_account(db, payload.email, "reset")
 
 
 @router.post("/verify-reset-otp", response_model=ResetTicket)

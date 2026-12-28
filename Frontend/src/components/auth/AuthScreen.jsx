@@ -55,6 +55,8 @@ export default function AuthScreen({ onSignIn, onBack }) {
   const [busy, setBusy] = useState(false)
   const { resend, expires } = useCountdown(sent)
   const address = email.trim().toLowerCase()
+  // where the current code went: the email box stays editable while it is being sent
+  const codeAddress = sent?.email
 
   function go(next, message = '') {
     setScreen(next)
@@ -80,23 +82,23 @@ export default function AuthScreen({ onSignIn, onBack }) {
     }
   }
 
-  const sentNow = (resendIn, expiresIn) => setSent({
-    email: address,
+  const sentNow = (to, resendIn, expiresIn) => setSent({
+    email: to,
     resendAt: Date.now() + resendIn * 1000,
     expiresAt: Date.now() + expiresIn * 1000,
   })
 
   // ask for a code, then show the screen that takes it
-  function requestCode(next) {
+  function requestCode(next, to = address) {
     run(async () => {
       try {
-        const data = await SENDERS[next](address)
-        sentNow(data.resend_after, data.expires_in)
+        const data = await SENDERS[next](to)
+        sentNow(to, data.resend_after, data.expires_in)
         go(next)
       } catch (err) {
         // a code went out moments ago: let them enter it
         if (err.code !== 'cooldown') throw err
-        sentNow(err.retryAfter, 300)
+        sentNow(to, err.retryAfter, 300)
         go(next, 'We sent you a code a moment ago. Enter it below.')
       }
     })
@@ -106,14 +108,14 @@ export default function AuthScreen({ onSignIn, onBack }) {
     run(async () => {
       try {
         if (screen === 'signin-code') {
-          const data = await verifyOtp(address, value, 'login')
+          const data = await verifyOtp(codeAddress, value, 'login')
           onSignIn(data.access_token)
         } else if (screen === 'signup-code') {
-          const data = await verifyOtp(address, value, 'register')
+          const data = await verifyOtp(codeAddress, value, 'register')
           setTicket(data.verification_token)
           go('signup-password')
         } else {
-          const data = await verifyResetOtp(address, value)
+          const data = await verifyResetOtp(codeAddress, value)
           setTicket(data.reset_token)
           go('forgot-password')
         }
@@ -139,9 +141,9 @@ export default function AuthScreen({ onSignIn, onBack }) {
     const problem = newPasswordProblem()
     if (problem) return setError(problem)
     run(async () => {
-      await register({ name: name.trim(), email: address, password, confirmPassword: confirm, verificationToken: ticket })
+      await register({ name: name.trim(), email: codeAddress, password, confirmPassword: confirm, verificationToken: ticket })
       try {
-        const data = await login(address, password)
+        const data = await login(codeAddress, password)
         onSignIn(data.access_token)
       } catch {
         go('signin', 'Account created. Sign in to continue.')
@@ -217,7 +219,7 @@ export default function AuthScreen({ onSignIn, onBack }) {
           )}
           <h1>{title}</h1>
           <p className="au-sub">
-            {onCodeScreen ? <>Enter the code sent to <strong>{address}</strong>.</> : subtitle}
+            {onCodeScreen ? <>Enter the code sent to <strong>{codeAddress}</strong>.</> : subtitle}
           </p>
 
           {notice && <p className="au-notice" role="status">{notice}</p>}
@@ -243,7 +245,7 @@ export default function AuthScreen({ onSignIn, onBack }) {
                   ? submitButton('Sign in', 'Signing in…')
                   : submitButton('Send code', 'Sending…')}
               </form>
-              <p className="au-switch">New to FoodPilot? <button type="button" className="au-link" onClick={() => go('signup')}>Create Account</button></p>
+              <p className="au-switch">New to FoodPilot? <button type="button" className="au-link" onClick={() => { setEmail(''); go('signup') }}>Create Account</button></p>
               <details className="au-token">
                 <summary>Use an access token</summary>
                 <form onSubmit={submit(() => { if (token.trim()) onSignIn(token.trim()) })}>
@@ -279,9 +281,11 @@ export default function AuthScreen({ onSignIn, onBack }) {
                 Didn’t get it?{' '}
                 {resend > 0
                   ? <span>Resend in {clock(resend)}</span>
-                  : <button type="button" className="au-link" disabled={busy} onClick={() => requestCode(screen)}>Resend code</button>}
+                  : <button type="button" className="au-link" disabled={busy} onClick={() => requestCode(screen, codeAddress)}>Resend code</button>}
               </p>
-              {screen === 'signup-code' && <p className="au-hint">Already registered? We’ve emailed you a note instead of a code.</p>}
+              <p className="au-hint">
+                {screen === 'signup-code' ? 'Already registered?' : 'No account for this address?'} We’ve emailed you a note instead of a code.
+              </p>
               <button type="button" className="au-link au-change" onClick={() => go(screen === 'signup-code' ? 'signup' : screen === 'forgot-code' ? 'forgot' : 'signin')}>
                 Use a different email
               </button>

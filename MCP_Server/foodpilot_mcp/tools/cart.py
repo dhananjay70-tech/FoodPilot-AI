@@ -50,7 +50,9 @@ def add_to_cart(dish_id: str, quantity: int = 1) -> dict:
 def view_cart() -> dict:
     """Return the authenticated user's cart with totals and ETA estimate.
 
-    No arguments. Read-only (creates an empty cart row if none exists).
+    No arguments. Use for "show my cart", "cart dikhao", "what is my total",
+    "ab total batao" — call it again each time, the cart may have changed.
+    Read-only (creates an empty cart row if none exists).
     Requires authentication. Response includes per-restaurant subtotals,
     delivery fee, grand total, budget status and an approximate ETA.
     """

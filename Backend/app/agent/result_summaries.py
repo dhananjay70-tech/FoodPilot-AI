@@ -14,6 +14,7 @@ import logging
 
 from .schemas import (
     AgentResults,
+    CartSummary,
     DishResult,
     OrderLine,
     OrderPreviewSummary,
@@ -89,6 +90,56 @@ def preview_summary(data: dict) -> OrderPreviewSummary | None:
     )
 
 
+def one_order(data: dict) -> OrderSummary | None:
+    """Card data for one order payload; None if it is not an order."""
+    if not data.get("id") or data.get("total_amount") is None:
+        return None
+    return OrderSummary(
+        id=str(data["id"]),
+        status=str(data.get("status") or ""),
+        created_at=data.get("created_at"),
+        items=_order_lines(data.get("items")),
+        items_subtotal=float(data.get("items_subtotal") or 0),
+        delivery_fee=float(data.get("delivery_fee") or 0),
+        discount_amount=float(data.get("discount_amount") or 0),
+        coupon_code=data.get("coupon_code"),
+        total_amount=float(data["total_amount"]),
+    )
+
+
+def order_history(records: list[tuple[str, dict]]) -> list[OrderSummary]:
+    """The orders listed this turn, newest first."""
+    for name, payload in reversed(records):
+        if name == "get_order_history" and payload.get("success"):
+            found = (payload.get("data") or {}).get("orders") or []
+            return [o for o in map(one_order, found) if o]
+    return []
+
+
+_CART_TOOLS = ("view_cart", "add_to_cart", "update_cart_item", "clear_cart",
+               "repeat_order")
+
+
+def cart_summary(records: list[tuple[str, dict]]) -> CartSummary | None:
+    """The cart after the last cart tool that succeeded this turn."""
+    for name, payload in reversed(records):
+        if name not in _CART_TOOLS or not payload.get("success"):
+            continue
+        data = payload.get("data") or {}
+        data = data.get("cart") or data  # view_cart and repeat_order nest it
+        if data.get("grand_total") is None:
+            continue
+        return CartSummary(
+            items=_order_lines(data.get("items")),
+            items_subtotal=float(data.get("items_subtotal") or 0),
+            delivery_fee=float(data.get("delivery_fee") or 0),
+            discount_amount=float(data.get("discount_amount") or 0),
+            coupon_code=(data.get("coupon") or {}).get("code"),
+            grand_total=float(data["grand_total"]),
+        )
+    return None
+
+
 def order_summary(records: list[tuple[str, dict]]) -> OrderSummary | None:
     """The last order this turn placed, tracked or cancelled."""
     for name, payload in reversed(records):
@@ -98,17 +149,9 @@ def order_summary(records: list[tuple[str, dict]]) -> OrderSummary | None:
         data = payload.get("data") or {}
         if name == "track_order":
             data = data.get("order") or data
-        if data.get("id") and data.get("total_amount") is not None:
-            return OrderSummary(
-                id=str(data["id"]),
-                status=str(data.get("status") or ""),
-                items=_order_lines(data.get("items")),
-                items_subtotal=float(data.get("items_subtotal") or 0),
-                delivery_fee=float(data.get("delivery_fee") or 0),
-                discount_amount=float(data.get("discount_amount") or 0),
-                coupon_code=data.get("coupon_code"),
-                total_amount=float(data["total_amount"]),
-            )
+        order = one_order(data)
+        if order:
+            return order
     return None
 
 

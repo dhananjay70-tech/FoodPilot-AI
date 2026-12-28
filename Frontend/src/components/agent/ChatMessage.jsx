@@ -5,6 +5,7 @@ import Markdown from './Markdown'
 import Icon from '../ui/Icon'
 import OrderPreview from '../orders/OrderPreview'
 import OrderConfirmation from '../orders/OrderConfirmation'
+import { CancelCard, CartCard, OrderHistoryCard } from '../orders/ChatCards'
 
 function formatTime(ts) {
   try {
@@ -14,11 +15,16 @@ function formatTime(ts) {
   }
 }
 
-export default function ChatMessage({ msg, onConfirm, confirmBusy, canConfirm, onRetry, onViewOrders }) {
+export default function ChatMessage({ msg, onConfirm, confirmBusy, canConfirm, onRetry, onViewOrders, onViewCart, onAnswer }) {
   const [dismissed, setDismissed] = useState(false)
   const isUser = msg.role === 'user'
   const hasResults = !isUser && !!msg.results?.restaurants?.length
-  const hasCard = !isUser && (canConfirm || !!msg.order)
+  const cancelling = !isUser ? msg.cancelConfirmation : null
+  const showCart = !isUser && !!msg.cart && !canConfirm
+  const hasHistory = !isUser && !!msg.orders?.length
+  // the cancel question already shows that order
+  const showOrder = !isUser && !!msg.order && msg.order.id !== cancelling?.id
+  const hasCard = !isUser && (canConfirm || !!msg.order || showCart || hasHistory || !!cancelling)
 
   return (
     <article className={`msg ${isUser ? 'msg-user' : 'msg-assistant'} ${hasResults || hasCard ? 'msg-wide' : ''}`}>
@@ -47,7 +53,10 @@ export default function ChatMessage({ msg, onConfirm, confirmBusy, canConfirm, o
             onDismiss={() => setDismissed(true)}
           />
         ))}
-        {!isUser && msg.order && (
+        {showCart && <CartCard cart={msg.cart} onViewCart={onViewCart} />}
+        {hasHistory && <OrderHistoryCard orders={msg.orders} onViewOrders={onViewOrders} />}
+        {cancelling && <CancelCard order={cancelling} onAnswer={onAnswer} busy={confirmBusy} />}
+        {showOrder && (
           <OrderConfirmation order={msg.order} justPlaced={msg.orderStatus === 'placed'} onViewOrders={onViewOrders} />
         )}
         {!msg.order && msg.orderStatus === 'placed' && (

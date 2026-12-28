@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     otp_max_attempts: int = 5
     otp_resend_cooldown_seconds: int = 60
     otp_max_sends_per_hour: int = 10
+    otp_max_sends_per_day: int = 20
+    # across all addresses, kept under Gmail's daily limit of about 500
+    otp_max_sends_per_day_total: int = 400
 
     # Commerce settings
     delivery_fee: float = 40.0

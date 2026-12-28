@@ -1,5 +1,159 @@
 # FoodPilot AI: Final Pre-deployment Audit
 
+Date: 2026-12-28 (times in IST). Audited: the local working tree, which is
+commit `26d935f` (same as GitHub `main`) plus **uncommitted** changes. Nothing
+was committed, pushed or deployed during this audit.
+
+## Decision: NO-GO
+
+| # | Blocker | What closes it |
+|---|---------|----------------|
+| 1 | The OTP fixes and the other current work are not committed. GitHub `main` does not have them | Review, commit, push |
+| 2 | `GET /api/v1/cart` never returns `delivery_error`, so the cart warning and the disabled "Place order" button do not work | Pass the field through in `_cart_out` (`Backend/app/api/routes/cart.py`) |
+| 3 | 7 backend tests fail (6 also fail on the committed code) | See the comparison below |
+| 4 | No deployment configuration in the repository, and no check against a host | Add configuration, then run host checks |
+| 5 | No real email has been sent with the current code | Send to a named test recipient, from the host |
+
+## Test results (working tree, 2026-12-28)
+
+| Suite | Passed | Failed |
+|-------|-------:|-------:|
+| Backend (pytest, 9 min 50 s) | 624 | **7** |
+| MCP server (pytest) | 70 | 0 |
+| Evals (pytest) | 78 | 0 |
+| Frontend (`node --test`) | 43 | 0 |
+| Frontend production build (2405 modules) | OK | 0 errors |
+
+The suites ran one after another against the configured database.
+
+## The seven failures against the committed baseline
+
+**Method.** `git archive HEAD` into a temporary folder outside the repository
+(565 of 565 files identical to `HEAD`, no `.env`). The same seven tests ran there
+and in the working tree with the same settings, three times each. Results were
+identical on every run, and each shared failure stopped at the same line.
+
+| Test (`Backend/tests/`) | `HEAD` | Working tree | Origin | Cause |
+|------|--------|--------------|--------|-------|
+| `test_agent.py` `test_schemas_cover_all_eight` | Pass | Fail | **Uncommitted changes** | C |
+| `test_agent.py` `test_place_order_with_approval_and_real_preview` | Fail | Fail | Pre-existing | A |
+| `test_providers.py` `test_identical_mutation_is_not_repeated` | Fail | Fail | Pre-existing | A |
+| `test_providers.py` `test_failure_after_tools_reports_it_and_keeps_confirmation` | Fail | Fail | Pre-existing | A |
+| `test_providers.py` `test_pending_order_confirms_on_another_provider` | Fail | Fail | Pre-existing | A |
+| `test_voice.py` `test_interrupt_between_tools_keeps_what_ran` | Fail | Fail | Pre-existing | A |
+| `test_delivery_city.py` `test_changing_city_stops_the_old_cart_and_reorder` | Fail | Fail | Pre-existing | B |
+
+- **A, outdated test data.** The fixtures put the user in Delhi and then add dish
+  `D0001`, which is in Bengaluru. The delivery-city rule rightly refuses it.
+- **B, real product bug** (blocker 2). The cart service computes
+  `delivery_error`; the route drops it.
+- **C, outdated test.** It expects eight tools; the working tree adds
+  assistant-only tools (13 in total, described in `Backend/README.md`).
+
+**Hidden failures.** In further throwaway copies with causes A and B corrected,
+`HEAD` passed 7 of 7 and the working tree 6 of 7 (only C). So nothing else in the
+uncommitted code is masked by the shared failures. Only these seven tests were
+run on the baseline, not the whole suite.
+
+## AI providers
+
+The "Gemini unavailable" warnings in test output come from fake providers that
+`test_providers.py` names "gemini". One small live request with the real tool
+declarations went to each configured provider, twice:
+
+| Provider | Model | Result |
+|----------|-------|--------|
+| Gemini | `gemini-3.5-flash-lite` | Answered, called `view_cart` |
+| Groq | `openai/gpt-oss-120b` | Answered, called `view_cart` |
+| OpenRouter | `openrouter/free` | Answered, called `view_cart` |
+| Cloudflare | `@cf/meta/llama-3.3-70b-instruct-fp8-fast` | Answered, called `view_cart` |
+
+With a deliberately wrong Gemini key, the failure was classed as
+`authentication`, Gemini was rested for 300 s and Groq answered. Worst case, four
+providers can each use the 25 s timeout before a request fails.
+
+## OTP security
+
+**Fixed in the working tree.** Sign-in and reset emails are sent before the API
+answers, so a failed delivery returns `502` instead of success. Verification and
+registration use the address the code was sent to. Create Account no longer
+inherits the sign-in email.
+
+**Enumeration.** Known and unknown addresses get the same status and message on
+success, cooldown, wrong code and daily limit (tested), and on delivery failure
+(tested). Both send one email before answering. An unknown address receives a
+"no account" note with no code. Response timing was not measured.
+
+**Limits**, applied whether or not an account exists:
+
+| Scope | Limit |
+|-------|-------|
+| One address and purpose | 1 per 60 s |
+| One address | 10 per hour, 20 per day (new) |
+| All addresses | 400 per day (new, `OTP_MAX_SENDS_PER_DAY_TOTAL`) |
+| One network address | 20 sends per 15 min, 100 per day (new) |
+| Code checks | 5 attempts per code, 40 per 15 min per network address |
+
+**Residual risks.**
+- Someone using several network addresses can use up the 400 and block all email
+  codes for up to 24 hours. Password sign-in still works.
+- The "no account" note can be sent to any domain, within the limits above.
+- Network limits are held in memory: per worker, cleared on restart.
+- A send that fails does not count toward the per-address or total limits.
+
+## Registration and account persistence
+
+The real backend and frontend, driven in headless Microsoft Edge, with the mail
+server replaced by a local capture. **No email left the machine.**
+
+| Check | Result |
+|-------|--------|
+| Sign-up email field starts empty | PASS |
+| Code addressed to the typed address, even after a later edit of the box | PASS |
+| Verify, create password, account created, signed in | PASS |
+| Sign out, password sign-in | PASS |
+| Email-code request for an address with no account: note, no code | PASS |
+| Password sign-in after a backend restart, in a fresh browser | PASS |
+| Database: one user with profile; bcrypt hash; no plain text; code used and redeemed | PASS |
+| No page errors | PASS |
+
+The test account and its two code rows were removed afterwards; `users` and
+`user_profiles` were 113 before and after. Password reset was covered by the
+backend tests, not in the browser.
+
+## Repository
+
+| Check | Result |
+|-------|--------|
+| GitHub `main` equals local `HEAD` (`26d935f`), no conflict markers | PASS |
+| `.gitignore` tracked; `Backend/.env` ignored | PASS |
+| Secret values from both `.env` files absent from tracked and new files (10 settings, 568 files) | PASS |
+| Stash entry | 1, not touched |
+| Index | 27 changed files were found **staged** at 11:35; see below |
+
+No audit command staged them, and no repository code or hook runs `git add`.
+The likely source is the editor's Source Control panel, which is not confirmed.
+File contents matched the fingerprints taken before the suites ran. This audit
+file was edited afterwards and is not staged.
+
+## Also open
+
+- The connection-pool fix from the previous audit is in the code
+  (`pool_size=3`, `max_overflow=4`) but the parallel-request test was not
+  repeated.
+- `POST /api/eval/token` still needs no credentials, has no rate limit and
+  creates a user on each call.
+- The test suites write to whatever `DATABASE_URL` points to. Use a separate
+  database if that is production.
+- Online payment, a real GPS device and live voice were not checked.
+
+---
+
+# Previous audit (2026-12-27)
+
+Kept for reference. Where it differs from the sections above, the sections above
+are current.
+
 Date: 2026-12-27 (times in IST). Audited: the local working folder, which is
 commit `0d0226c` plus **uncommitted** fixes. The project has **not been
 deployed** and has no live URL.

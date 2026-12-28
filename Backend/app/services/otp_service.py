@@ -6,13 +6,14 @@ import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.models.email_otp import EmailOtp
 
 HOUR = timedelta(hours=1)
+DAY = timedelta(days=1)
 
 
 class OtpError(Exception):
@@ -42,10 +43,10 @@ def issue(session: Session, email: str, purpose: str) -> str:
     session.execute(text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": f"otp:{email}"})
     now = _now()
     # day-old codes are of no further use, whoever they were for
-    session.execute(delete(EmailOtp).where(EmailOtp.created_at < now - timedelta(days=1)))
+    session.execute(delete(EmailOtp).where(EmailOtp.created_at < now - DAY))
     recent = session.scalars(
         select(EmailOtp)
-        .where(EmailOtp.email == email, EmailOtp.created_at > now - HOUR)
+        .where(EmailOtp.email == email, EmailOtp.created_at > now - DAY)
         .order_by(EmailOtp.created_at.desc())
     ).all()
 
@@ -54,9 +55,18 @@ def issue(session: Session, email: str, purpose: str) -> str:
     if last is not None and now < last.created_at + cooldown:
         wait = _wait(last.created_at + cooldown, now)
         raise OtpError(f"A code was just sent. Wait {wait} seconds to ask again.", "cooldown", 429, wait)
-    if len(recent) >= settings.otp_max_sends_per_hour:
-        wait = _wait(recent[-1].created_at + HOUR, now)
-        raise OtpError("Too many codes for this email. Try again later.", "rate_limited", 429, wait)
+    this_hour = [r for r in recent if r.created_at > now - HOUR]
+    for sent, limit, window in ((this_hour, settings.otp_max_sends_per_hour, HOUR),
+                                (recent, settings.otp_max_sends_per_day, DAY)):
+        if len(sent) >= limit:
+            wait = _wait(sent[-1].created_at + window, now)
+            raise OtpError("Too many codes for this email. Try again later.", "rate_limited", 429, wait)
+    # one row per email sent: this protects the sending account's daily quota
+    total, oldest = session.execute(
+        select(func.count(), func.min(EmailOtp.created_at)).where(EmailOtp.created_at > now - DAY)).one()
+    if total >= settings.otp_max_sends_per_day_total:
+        raise OtpError("Too many codes requested right now. Try again later.", "rate_limited", 429,
+                       _wait(oldest + DAY, now))
 
     session.execute(
         update(EmailOtp)

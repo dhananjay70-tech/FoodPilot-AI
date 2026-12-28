@@ -1,4 +1,4 @@
-"""Tool registry: exposes the eight existing MCP tools to Gemini.
+"""Tool registry: the eight public MCP tools plus the assistant-only ones.
 
 The agent never duplicates business logic — it invokes the SAME functions
 the MCP server registers (`foodpilot_mcp.tools.*`), with the authenticated
@@ -11,6 +11,7 @@ rejected by the schema itself (additionalProperties=false).
 """
 
 import asyncio
+import inspect
 import json
 import logging
 import re
@@ -37,6 +38,11 @@ _MAX_TOOL_RESULT_CHARS = 12000
 # Tools the model may NEVER call on its own — the orchestrator gates these.
 GATED_TOOLS = {"place_order", "cancel_order"}
 
+# tools that change the cart or an order
+MUTATING_TOOLS = {"add_to_cart", "update_cart_item", "clear_cart",
+                  "repeat_order", "place_order", "cancel_order"}
+_MAX_DESCRIPTION_CHARS = 1000
+
 # Arguments the model may never supply — identity comes from the request.
 _FORBIDDEN_ARGS = {"user_id", "user", "uid", "customer_id"}
 
@@ -52,9 +58,11 @@ def _ensure_mcp_importable() -> None:
 
 @lru_cache(maxsize=1)
 def _mcp_tools() -> dict:
-    """Live MCP tool list: {name: (fn, inputSchema_dict)}."""
+    """Live MCP tool list: {name: (fn, description, inputSchema_dict)}."""
     _ensure_mcp_importable()
     from foodpilot_mcp.server import mcp
+    from mcp.server.fastmcp import FastMCP
+    from foodpilot_mcp.tools import account as account_tools
     from foodpilot_mcp.tools import cart as cart_tools
     from foodpilot_mcp.tools import discovery as discovery_tools
     from foodpilot_mcp.tools import ordering as ordering_tools
@@ -69,9 +77,17 @@ def _mcp_tools() -> dict:
         "track_order": ordering_tools.track_order,
         "cancel_order": ordering_tools.cancel_order,
     }
-    listed = asyncio.run(mcp.list_tools())
-    schemas = {t.name: t.inputSchema for t in listed}
-    return {name: (fns[name], schemas.get(name, {})) for name in fns}
+    # assistant-only tools get their schemas the same way, on a private server
+    # so the public one keeps its eight
+    private = FastMCP("FoodPilot assistant")
+    for fn in account_tools.AGENT_ONLY_TOOLS:
+        private.tool()(fn)
+        fns[fn.__name__] = fn
+    listed = asyncio.run(mcp.list_tools()) + asyncio.run(private.list_tools())
+    by_name = {t.name: t for t in listed}
+    return {name: (fn, inspect.cleandoc(by_name[name].description or ""),
+                   by_name[name].inputSchema)
+            for name, fn in fns.items()}
 
 
 def _json_schema_to_genai(schema: dict) -> types.Schema:
@@ -87,6 +103,13 @@ def _json_schema_to_genai(schema: dict) -> types.Schema:
 
     def convert(node: dict) -> types.Schema:
         kwargs = {}
+        # `str | None` arrives as anyOf: [{type: string}, {type: null}]
+        options = node.get("anyOf") or []
+        real = [o for o in options if o.get("type") != "null"]
+        if len(real) == 1:
+            node = {**node, **real[0]}
+            if len(real) < len(options):
+                kwargs["nullable"] = True
         t = node.get("type")
         if t in type_map:
             kwargs["type"] = type_map[t]
@@ -113,11 +136,11 @@ def _json_schema_to_genai(schema: dict) -> types.Schema:
 def function_declarations() -> list[types.FunctionDeclaration]:
     """Gemini function declarations built from the live MCP schemas."""
     decls = []
-    for name, (_fn, schema) in _mcp_tools().items():
+    for name, (_fn, description, schema) in _mcp_tools().items():
         decls.append(types.FunctionDeclaration(
             name=name,
-            description=(schema.get("description")
-                         or f"FoodPilot tool: {name}")[:500],
+            description=(description
+                         or f"FoodPilot tool: {name}")[:_MAX_DESCRIPTION_CHARS],
             parameters=_json_schema_to_genai(schema),
         ))
     return decls
@@ -125,7 +148,8 @@ def function_declarations() -> list[types.FunctionDeclaration]:
 
 def tool_schemas() -> dict[str, dict]:
     """{tool_name: JSON input schema} for argument validation."""
-    return {name: schema for name, (_fn, schema) in _mcp_tools().items()}
+    return {name: schema
+            for name, (_fn, _desc, schema) in _mcp_tools().items()}
 
 
 def coerce_arguments(name: str, args: dict) -> dict:
@@ -248,7 +272,7 @@ def execute_tool(name: str, args: dict, user) -> dict:
     if entry is None:
         return {"success": False, "error": {"code": "unknown_tool",
                                              "message": f"Unknown tool '{name}'"}}
-    fn, _schema = entry
+    fn = entry[0]
 
     violations = validate_arguments(name, args)
     if violations:

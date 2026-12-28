@@ -246,6 +246,7 @@
 }
 .ocu-badge.is-ok { background: var(--ok); color: #fff; border-radius: 50%; }
 .ocu-badge.is-bad { background: var(--danger-soft); color: var(--danger); }
+.ocu-badge.is-plain { background: var(--warn-soft); color: #8a5d06; border-radius: 50%; }
 .ocu-step { padding: 3px 9px; border-radius: 999px; background: var(--warn-soft); color: #8a5d06; font-size: 11px; font-weight: 800; white-space: nowrap; }
 .ocu-lines { list-style: none; margin: 12px 0 0; padding: 0; }
 .ocu-lines li { display: flex; gap: 8px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 13px; }

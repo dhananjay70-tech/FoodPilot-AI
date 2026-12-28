@@ -103,15 +103,26 @@ class OrderPreviewSummary(BaseModel):
 
 
 class OrderSummary(BaseModel):
-    """An order placed, tracked or cancelled during this turn."""
+    """An order placed, tracked, cancelled or listed during this turn."""
     id: str
     status: str
+    created_at: str | None = None
     items: list[OrderLine] = Field(default_factory=list)
     items_subtotal: float
     delivery_fee: float
     discount_amount: float = 0
     coupon_code: str | None = None
     total_amount: float
+
+
+class CartSummary(BaseModel):
+    """The cart as the last cart tool of this turn left it."""
+    items: list[OrderLine] = Field(default_factory=list)
+    items_subtotal: float = 0
+    delivery_fee: float = 0
+    discount_amount: float = 0
+    coupon_code: str | None = None
+    grand_total: float = 0
 
 
 class ChatResponse(BaseModel):
@@ -125,6 +136,10 @@ class ChatResponse(BaseModel):
     order_status: str | None = None
     order_preview: OrderPreviewSummary | None = None
     order: OrderSummary | None = None
+    cart: CartSummary | None = None
+    orders: list[OrderSummary] = Field(default_factory=list)  # order history
+    # set while the reply is asking whether to cancel this order
+    cancel_confirmation: OrderSummary | None = None
     language: str = "en"        # 'en' | 'hi' | 'hinglish'
     interrupted: bool = False
 
@@ -147,6 +162,14 @@ class PendingConfirmation:
 
 
 @dataclass
+class PendingCancellation:
+    """Order the user was just asked to confirm cancelling."""
+
+    order_id: str
+    order: OrderSummary
+
+
+@dataclass
 class Conversation:
     """In-memory conversation state scoped to one user."""
 
@@ -155,6 +178,7 @@ class Conversation:
     contents: list = field(default_factory=list)  # google-genai Content turns
     display_history: list[dict] = field(default_factory=list)
     pending_confirmation: PendingConfirmation | None = None
+    pending_cancellation: PendingCancellation | None = None
     # the last thing done here was placing an order: another "order kar do"
     # or "ok" is a repeat, not a request to order the same food again
     order_just_placed: bool = False

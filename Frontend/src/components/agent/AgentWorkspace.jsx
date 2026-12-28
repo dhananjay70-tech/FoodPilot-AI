@@ -83,7 +83,7 @@ export default function AgentWorkspace({ chat, header }) {
     reset()
   }
 
-  // shortcuts for between turns; never an approval, and hidden while one is due
+  // shortcuts only: everything here can also be typed or said
   const reviewAction = cart.item_count > 0 ? [{ label: 'Review my order', prompt: REVIEW_PROMPT }] : []
   const menuActions = [
     { label: 'Find restaurants', icon: 'store', run: () => sendTyped('Show restaurants near me.'), disabled: busy },
@@ -93,12 +93,10 @@ export default function AgentWorkspace({ chat, header }) {
     { label: 'New chat', icon: 'edit', run: newConversation, disabled: busy || !messages.length },
   ]
 
-  const suggestions = messages.length > 0 && !busy && !actionableMessage(messages)
-    ? [
-        ...reviewAction,
-        { label: 'View my cart', prompt: 'Show my cart.' },
-        { label: 'Track my order', prompt: 'Track my order.' },
-      ]
+  // one chip, only right after the cart was shown or changed; never an approval
+  const last = messages[messages.length - 1]
+  const suggestions = !busy && last?.cart?.items.length && !actionableMessage(messages)
+    ? reviewAction
     : []
 
   return (
@@ -129,6 +127,8 @@ export default function AgentWorkspace({ chat, header }) {
             onConfirm={confirmOrder}
             onRetry={m.retry && i === messages.length - 1 ? chat.retry : null}
             onViewOrders={() => header.onNavigate('orders')}
+            onViewCart={() => header.onNavigate('cart')}
+            onAnswer={i === messages.length - 1 ? sendTyped : null}
           />
         ))}
 

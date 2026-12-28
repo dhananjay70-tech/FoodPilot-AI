@@ -92,8 +92,13 @@ All under `/api/v1/auth`. Emails are trimmed and lowercased.
 Codes are 6 random digits, stored only as a keyed hash (`email_otps`), valid
 for 5 minutes, single use, 5 attempts, one per 60 seconds and 10 per hour per
 address. Each works only for the purpose it was sent for. Sign-in and reset
-requests answer the same way whether or not an account exists. Request limits
-per network address are kept in memory, so they are per worker process.
+requests answer the same way whether or not an account exists: an address
+without one is emailed a note instead of a code. The email is sent before the
+answer, and a failed delivery returns `502 email_failed`. Each address may get
+20 emails a day, and all addresses together 400 (`OTP_MAX_SENDS_PER_DAY_TOTAL`);
+past either, the answer is `429`. Each network address may ask 20 times in 15
+minutes and 100 times a day. Those per-network limits are kept in memory, so
+they are per worker process.
 
 ### Email setup (Gmail)
 
@@ -230,8 +235,15 @@ shared by routes, services and future MCP tools / agent:
 ## Gemini agent (Phase 8)
 
 `app/agent/` implements a conversational food-ordering agent powered by
-Gemini (`google-genai` SDK). It reuses the eight existing MCP tools — no
-duplicated business logic.
+Gemini (`google-genai` SDK). It uses the eight public MCP tools plus five
+assistant-only ones from `MCP_Server/foodpilot_mcp/tools/account.py`
+(`get_order_history`, `repeat_order`, `update_cart_item`, `clear_cart`,
+`get_profile`). The public MCP server still exposes exactly eight. Both kinds
+call the same services, so no business logic is duplicated.
+
+Placing and cancelling an order always need the user's confirmation: the
+backend runs `place_order` / `cancel_order` itself, only after the user's own
+message approves it. Typed and spoken messages go through the same path.
 
 ### Architecture
 

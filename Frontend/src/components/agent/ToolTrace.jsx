@@ -1,6 +1,6 @@
 import Icon from '../ui/Icon'
 
-// Human-readable presentation for the 8 MCP tools. Only real tool_calls
+// Human-readable presentation for the assistant's tools. Only real tool_calls
 // returned by the backend are rendered — nothing is invented.
 
 export const TOOL_META = {
@@ -12,6 +12,11 @@ export const TOOL_META = {
   place_order: { label: 'Place order', done: 'Order placed', icon: 'checkCircle' },
   track_order: { label: 'Track order', done: 'Fetched order status', icon: 'bike' },
   cancel_order: { label: 'Cancel order', done: 'Order cancelled', icon: 'x' },
+  get_order_history: { label: 'Order history', done: 'Fetched your orders', icon: 'receipt' },
+  repeat_order: { label: 'Repeat order', done: 'Added to cart', icon: 'refresh' },
+  update_cart_item: { label: 'Update cart', done: 'Cart updated', icon: 'basket' },
+  clear_cart: { label: 'Empty cart', done: 'Cart emptied', icon: 'basket' },
+  get_profile: { label: 'Profile', done: 'Read your preferences', icon: 'spark' },
 }
 
 function describe(call, placed) {

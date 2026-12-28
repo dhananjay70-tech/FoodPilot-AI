@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { interruptChat, sendChat } from '../services/agentService'
-import { approvalContext } from '../lib/confirmation'
+import { approvalContext, isForgottenConversation } from '../lib/confirmation'
 
 const newRequestId = () => (
   globalThis.crypto?.randomUUID?.() || `r${Date.now()}${Math.random().toString(36).slice(2)}`
@@ -93,13 +93,19 @@ export function useAgentChat({ onResponse } = {}) {
     let data = null
     let failed = false
     try {
-      data = await sendChat({
+      const request = {
         message,
         conversationId: conversationIdRef.current,
         confirmOrder: confirm,
         ...seen,
         inputMode: voice ? 'voice' : 'text',
         requestId: active.requestId,
+      }
+      data = await sendChat(request).catch((err) => {
+        // the server forgot the conversation (restart or expiry). It says so
+        // before running anything, so the message is safe to send again.
+        if (!isForgottenConversation(err, request.conversationId)) throw err
+        return sendChat({ ...request, conversationId: null })
       })
       if (epoch === epochRef.current) {
         setConversationId(data.conversation_id)
@@ -118,6 +124,9 @@ export function useAgentChat({ onResponse } = {}) {
           orderStatus: data.order_status,
           orderPreview: data.order_preview || null,
           order: data.order || null,
+          cart: data.cart || null,
+          orders: data.orders || [],
+          cancelConfirmation: data.cancel_confirmation || null,
         })
       }
       onResponseRef.current?.(data)

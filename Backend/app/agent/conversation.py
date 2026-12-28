@@ -82,6 +82,13 @@ def _trim(conv: Conversation) -> None:
     max_contents = _max_contents() * 2
     if len(conv.contents) > max_contents:
         conv.contents = conv.contents[-max_contents:]
+        # start at something the user said: a cut between a tool call and its
+        # result is rejected by the model API
+        for index, content in enumerate(conv.contents):
+            if content.role == "user" and any(
+                    getattr(p, "text", None) for p in content.parts or []):
+                del conv.contents[:index]
+                break
 
 
 def clear_for_tests() -> None:

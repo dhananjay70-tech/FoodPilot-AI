@@ -29,6 +29,10 @@ _VARIANTS = {
     "भाई": "bhai", "भैया": "bhai", "bhaiya": "bhai", "यार": "yaar",
     "जी": "ji", "अब": "ab", "अभी": "abhi", "को": "ko",
     "मेरा": "mera", "ये": "ye", "यह": "ye",
+    "कैंसिल": "cancel", "कैंसल": "cancel", "कैन्सल": "cancel",
+    "रद्द": "cancel", "radd": "cancel",
+    "नहीं": "nahi", "नही": "nahi", "nahin": "nahi", "मत": "mat",
+    "रहने": "rehne", "rahne": "rehne",
 }
 _JOINED = {"kardo": "kar do", "krdo": "kar do", "करदो": "kar do"}
 
@@ -90,4 +94,37 @@ def classify(message: str, input_mode: str = "text") -> str | None:
         return None
     if core in _BARE or (not core and said_yes and english_yes):
         return "bare"
+    return None
+
+
+_CANCEL_YES = re.compile("|".join((
+    r"(?:cancel|confirm)(?: (?:the|my|this))?(?: (?:it|order|cancellation))?",
+    rf"(?:(?:mera|ye) )?(?:order )?(?:ko )?cancel {_KAR}",
+    r"go ahead|proceed|do it",
+)))
+_CANCEL_NO = re.compile("|".join((
+    r"(?:no|nope|nahi|na)",
+    r"(?:(?:no|nahi|na) )?(?:keep (?:it|(?:(?:my|the) )?order)"
+    r"|(?:do not|don t) cancel(?: (?:it|(?:(?:my|the) )?order))?"
+    r"|(?:order )?(?:cancel )?(?:mat (?:karo|karna|kariye)|rehne (?:do|de)))",
+)))
+
+
+def classify_cancel(message: str, input_mode: str = "text") -> str | None:
+    """Reply to "shall I cancel this order?": 'yes', 'no' or None (neither)."""
+    if "?" in (message or ""):
+        return None
+    tokens = [t for t in _tokens(message) if t not in _FILLER]
+    if _CANCEL_NO.fullmatch(" ".join(tokens)):
+        return "no"
+    said_yes = False
+    while tokens and tokens[0] in _YES | {"ok", "okay", "sure"}:
+        said_yes = said_yes or tokens[0] in _YES
+        tokens = tokens[1:]
+    # speech can be background talk: the cancellation must be named
+    if input_mode == "voice" and "cancel" not in tokens:
+        return None
+    core = " ".join(tokens)
+    if _CANCEL_YES.fullmatch(core) or (not core and said_yes):
+        return "yes"
     return None

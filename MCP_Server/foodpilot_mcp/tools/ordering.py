@@ -54,6 +54,19 @@ def _map_confirmation_error(exc: ConfirmationError) -> dict:
     return fail(exc.code, exc.message)
 
 
+def find_order_id(session: Session, user: User, ref: str) -> uuid.UUID | None:
+    """A full order id, or the short number shown to the user among their own
+    orders. None if it names no single order."""
+    try:
+        return uuid.UUID(ref)
+    except (ValueError, AttributeError):
+        short = ref.strip().lstrip("#").lower()
+        recent, _ = order_service.list_orders(session, user, limit=50)
+        matches = [o["id"] for o in recent
+                   if len(short) >= 8 and str(o["id"]).startswith(short)]
+        return matches[0] if len(matches) == 1 else None
+
+
 def preview_order() -> dict:
     """Stage 1 of checkout: build an order summary + confirmation_id.
 
@@ -251,6 +264,8 @@ def place_order(confirmation_id: str, confirm_high_value: bool = False) -> dict:
 def track_order(order_id: str | None = None) -> dict:
     """Check order status. `order_id` optional — defaults to the latest order.
 
+    Use for "track my order", "where is my order", "mera order kahan hai",
+    "order track karo". Never ask the user for an order id first.
     Returns order id, status, items, totals and timestamps. Only the
     authenticated user's own orders are visible.
     """
@@ -259,18 +274,10 @@ def track_order(order_id: str | None = None) -> dict:
     user = session.get(User, user.id)  # fresh, session-bound user
     try:
         if order_id:
-            try:
-                oid = uuid.UUID(order_id)
-            except (ValueError, AttributeError):
-                # the short number shown to users, among their own orders
-                short = order_id.strip().lstrip("#").lower()
-                recent, _ = order_service.list_orders(session, user, limit=50)
-                matches = [o["id"] for o in recent
-                           if len(short) >= 8 and str(o["id"]).startswith(short)]
-                if len(matches) != 1:
-                    return fail("validation_error",
-                                "Unknown order_id; omit it for the latest order")
-                oid = matches[0]
+            oid = find_order_id(session, user, order_id)
+            if oid is None:
+                return fail("validation_error",
+                            "Unknown order_id; omit it for the latest order")
             payload = order_service.get_order(session, user, oid)
             if payload is None:
                 return fail("not_found", "Order not found")

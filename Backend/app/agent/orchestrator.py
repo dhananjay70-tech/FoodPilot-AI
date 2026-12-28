@@ -21,7 +21,9 @@ ORDER SAFETY — the critical invariant:
 - confirm_high_value is injected by the orchestrator — the model's value
   for it is always discarded. It is set only after the user has approved
   a preview whose total exceeds the big-order threshold (two-step ack).
-- cancel_order likewise requires an explicit user request this turn.
+- cancel_order never runs on the model's call either. The call records which
+  order is meant and asks the user; the backend cancels it only when the next
+  message says yes.
 """
 
 import json
@@ -31,7 +33,7 @@ import uuid
 from google.genai import types
 
 from ..core.config import settings
-from ..services import eta_service
+from ..services import eta_service, order_service
 from . import approval
 from . import conversation as conv_store
 from . import language as languages
@@ -40,13 +42,13 @@ from . import result_summaries
 from .exceptions import AgentError, ProviderError
 from .prompts import SYSTEM_PROMPT
 from .providers.provider_manager import ProviderManager
-from .schemas import ChatResponse, PendingConfirmation, ToolCallSummary
-from . import tool_registry
-
-# cancel requires an explicit request verb in the user's message
-_CANCEL_RE = re.compile(
-    r"\b(cancel|cancellation)\b", re.I
+from .schemas import (
+    ChatResponse,
+    PendingCancellation,
+    PendingConfirmation,
+    ToolCallSummary,
 )
+from . import tool_registry
 
 _REPLIES = {
     "placed": {
@@ -93,6 +95,26 @@ _REPLIES = {
         "en": "Which dish do you mean, and from which restaurant?",
         "hi": "आप किस डिश की बात कर रहे हैं, और किस रेस्तरां से?",
         "hinglish": "Aap kis dish ki baat kar rahe hain, aur kis restaurant se?",
+    },
+    "cancel_ask": {
+        "en": "Cancel order {order} (₹{total})? Say “yes, cancel it” or “no, keep it”.",
+        "hi": "ऑर्डर {order} (₹{total}) रद्द करना है? “हाँ, कैंसिल कर दो” या “नहीं, रहने दो” कहें।",
+        "hinglish": "Order {order} (₹{total}) cancel karna hai? “Haan, cancel kar do” ya “nahi, rehne do” bolein.",
+    },
+    "cancelled": {
+        "en": "Order {order} is cancelled.",
+        "hi": "ऑर्डर {order} रद्द हो गया है।",
+        "hinglish": "Order {order} cancel ho gaya hai.",
+    },
+    "cancel_kept": {
+        "en": "Okay, order {order} is not cancelled.",
+        "hi": "ठीक है, ऑर्डर {order} रद्द नहीं किया गया है।",
+        "hinglish": "Theek hai, order {order} cancel nahi kiya hai.",
+    },
+    "cancel_failed": {
+        "en": "The order was not cancelled: {reason}",
+        "hi": "ऑर्डर रद्द नहीं हुआ: {reason}",
+        "hinglish": "Order cancel nahi hua: {reason}",
     },
     "busy": {
         "en": "I'm still working on your previous message.",
@@ -147,7 +169,10 @@ def _reviewing_cart(message: str) -> bool:
 _TOOL_RESULT_PREFIX = "Tool '{name}' {status}: "
 
 # tools that change data: an identical successful call runs once per message
-_MUTATING_TOOLS = {"add_to_cart", "place_order", "cancel_order"}
+_MUTATING_TOOLS = tool_registry.MUTATING_TOOLS
+# a successful one of these makes an order preview out of date
+_CART_CHANGES = {"add_to_cart", "update_cart_item", "clear_cart",
+                 "repeat_order"}
 # lookups whose result cannot change while one message is being answered
 _DISCOVERY_TOOLS = {"search_restaurants", "get_menu"}
 
@@ -300,6 +325,19 @@ class AgentOrchestrator:
         asked_just_now = bool(pending and pending.awaiting_reply)
         if pending:
             pending.awaiting_reply = False
+        # only the message right after the question can answer it
+        cancelling, conv.pending_cancellation = conv.pending_cancellation, None
+        if cancelling and not confirm_order:
+            answer = approval.classify_cancel(message, input_mode)
+            if answer == "yes":
+                return self._cancel(conv, user, cancelling, interrupted())
+            if answer == "no":
+                return self._fixed_reply(conv, _reply(
+                    conv.language, "cancel_kept",
+                    order=cancelling.order_id[:8]))
+            if approval.is_vague(message):
+                conv.pending_cancellation = cancelling
+                return self._cancel_question(conv, cancelling)
         approves_order = (confirm_order or kind == "explicit"
                           or (kind == "bare" and asked_just_now))
         if approves_order and (pending or (confirm_order and confirmation_id)):
@@ -321,7 +359,6 @@ class AgentOrchestrator:
             return self._fixed_reply(
                 conv, _reply(conv.language, "nothing_pending"))
         conv.order_just_placed = False
-        wants_cancel = bool(_CANCEL_RE.search(message or ""))
         browsing = _only_browsing(message)
         reviewing = _reviewing_cart(message)
 
@@ -380,8 +417,8 @@ class AgentOrchestrator:
                             }})],
                     ))
                     continue
-                gated = self._gate(call.name, conv, approved, wants_cancel,
-                                   browsing, reviewing)
+                gated = self._gate(call.name, conv, approved, browsing,
+                                   reviewing)
                 if gated is None and call.name == "add_to_cart":
                     mismatch = request_guard.check_add(
                         message, dict(call.args or {}), user)
@@ -394,6 +431,8 @@ class AgentOrchestrator:
                         }}
                 if gated is not None:
                     payload = gated
+                elif call.name == "cancel_order":
+                    payload = self._request_cancel(conv, call.args, user)
                 else:
                     args = self._sanitize_args(call.name, call.args, conv)
                     args = tool_registry.coerce_arguments(call.name, args)
@@ -435,6 +474,16 @@ class AgentOrchestrator:
                 ))
                 self._capture_confirmation(conv, call.name, payload)
                 result_records.append((call.name, payload))
+
+            if conv.pending_cancellation:
+                # the app words this question, so it cannot claim success
+                final_text = _reply(
+                    conv.language, "cancel_ask",
+                    order=conv.pending_cancellation.order_id[:8],
+                    total=_money(conv.pending_cancellation.order.total_amount))
+                conv.contents.append(types.Content(
+                    role="model", parts=[types.Part(text=final_text)]))
+                break
 
             # if the model only called gated/blocked tools and produced no
             # text, give it one more pass to phrase the reply — the loop
@@ -486,6 +535,10 @@ class AgentOrchestrator:
             results=result_summaries.summarize(
                 result_records, *eta_service.profile_coordinates(user)),
             order=result_summaries.order_summary(result_records),
+            cart=result_summaries.cart_summary(result_records),
+            orders=result_summaries.order_history(result_records),
+            cancel_confirmation=(conv.pending_cancellation.order
+                                 if conv.pending_cancellation else None),
             interrupted=interrupted(),
         )
 
@@ -571,10 +624,80 @@ class AgentOrchestrator:
         return self._response(conv, text, summaries,
                               order_status=order_status, order=order)
 
+    # -- cancellation ----------------------------------------------------------
+
+    def _request_cancel(self, conv, args, user) -> dict:
+        """The model's cancel_order call: find the order and ask the user.
+        Nothing is cancelled here."""
+        order_id = (args or {}).get("order_id")
+        found = tool_registry.execute_tool(
+            "track_order", {"order_id": order_id} if order_id else {}, user)
+        if not found.get("success"):
+            return found
+        data = found.get("data") or {}
+        data = data.get("order", data)
+        order = result_summaries.one_order(data) if data else None
+        if order is None:
+            return {"success": False, "error": {
+                "code": "not_found", "message": "No orders found"}}
+        if order.status not in order_service.CANCELLABLE_STATUSES:
+            return {"success": False, "error": {
+                "code": "conflict",
+                "message": ("Order cannot be cancelled in status "
+                            f"'{order.status}'"),
+            }}
+        conv.pending_cancellation = PendingCancellation(order.id, order)
+        conv.pending_confirmation = None
+        return {"success": False, "error": {
+            "code": "confirmation_required",
+            "message": "The user is being asked to confirm. Nothing is "
+                       "cancelled yet.",
+        }}
+
+    def _cancel_question(self, conv, pending) -> ChatResponse:
+        text = _reply(conv.language, "cancel_ask",
+                      order=pending.order_id[:8],
+                      total=_money(pending.order.total_amount))
+        conv.contents.append(types.Content(
+            role="model", parts=[types.Part(text=text)]))
+        conv_store.append_model_turn(conv, text, [])
+        return self._response(conv, text, cancel_confirmation=pending.order)
+
+    def _cancel(self, conv, user, pending, interrupted: bool) -> ChatResponse:
+        """The user said yes: one cancel_order call, no model involved."""
+        summaries: list[ToolCallSummary] = []
+        extra = {}
+        if interrupted:
+            text = _interrupted_by_user_message([])
+        else:
+            payload = tool_registry.execute_tool(
+                "cancel_order", {"order_id": pending.order_id}, user)
+            error = payload.get("error") or {}
+            summaries.append(ToolCallSummary(
+                name="cancel_order",
+                success=payload.get("success", False),
+                error_code=error.get("code"),
+            ))
+            if payload.get("success"):
+                conv.pending_confirmation = None
+                extra = {"order_status": "cancelled",
+                         "order": result_summaries.order_summary(
+                             [("cancel_order", payload)])}
+                text = _reply(conv.language, "cancelled",
+                              order=pending.order_id[:8])
+            else:
+                text = _reply(conv.language, "cancel_failed",
+                              reason=error.get("message", ""))
+        conv.contents.append(types.Content(
+            role="model", parts=[types.Part(text=text)]))
+        conv_store.append_model_turn(conv, text,
+                                     [t.model_dump() for t in summaries])
+        return self._response(conv, text, summaries, **extra)
+
     # -- gating --------------------------------------------------------------
 
-    def _gate(self, name: str, conv, approved: bool, wants_cancel: bool,
-              browsing: bool, reviewing: bool) -> dict | None:
+    def _gate(self, name: str, conv, approved: bool, browsing: bool,
+              reviewing: bool) -> dict | None:
         """Return a synthetic tool payload when a call must be blocked."""
         if name == "place_order":
             # approved checkouts run in _approve, before the model; any
@@ -611,14 +734,6 @@ class AgentOrchestrator:
                 "message": (
                     "The user wants to review what is in the cart now, not an "
                     "earlier order. Call preview_order."
-                ),
-            }}
-        if name == "cancel_order" and not (wants_cancel or approved):
-            return {"success": False, "error": {
-                "code": "confirmation_required",
-                "message": (
-                    "CANCELLATION REQUIRES USER REQUEST: only cancel when "
-                    "the user explicitly asked to cancel an order."
                 ),
             }}
         return None
@@ -665,9 +780,7 @@ class AgentOrchestrator:
             elif status not in (None, "EXTRA_CONFIRMATION_REQUIRED"):
                 # order placed/cancelled — confirmation consumed
                 conv.pending_confirmation = None
-        elif tool_name == "cancel_order":
-            conv.pending_confirmation = None
-        elif tool_name == "add_to_cart" and conv.pending_confirmation:
+        elif tool_name in _CART_CHANGES and conv.pending_confirmation:
             # cart changed after preview — the token fingerprint will reject
             # it anyway; clear local state to fail fast with a clear message
             conv.pending_confirmation = None

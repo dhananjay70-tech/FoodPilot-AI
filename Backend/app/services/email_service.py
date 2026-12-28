@@ -151,3 +151,11 @@ def send_account_exists(to: str) -> None:
             "Sign in, or use “Forgot password?” if you do not remember it.")
     send_email(to, "You already have a FoodPilot AI account", note,
                _page("You already have an account", f'<p style="margin:0">{note}</p>'))
+
+
+def send_no_account(to: str) -> None:
+    """Sent instead of a sign-in or reset code, so the screen reveals nothing."""
+    note = ("Someone asked for a FoodPilot AI code for this address, but there is no active account for it. "
+            "To open one, choose “Create Account”. If you did not ask, you can ignore this email.")
+    send_email(to, "No FoodPilot AI account for this address", note,
+               _page("No account found", f'<p style="margin:0">{note}</p>'))

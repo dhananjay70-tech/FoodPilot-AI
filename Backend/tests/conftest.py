@@ -32,6 +32,8 @@ def outbox(monkeypatch):
     monkeypatch.setattr(settings, "gmail_app_password", "not-a-real-password")
     for name in ("gmail_client_id", "gmail_client_secret", "gmail_refresh_token"):
         monkeypatch.setattr(settings, name, "")
+    # rows made by other tests count toward the all-addresses cap
+    monkeypatch.setattr(settings, "otp_max_sends_per_day_total", 1_000_000)
     monkeypatch.setattr(email_service, "send_email",
                         lambda to, subject, text, html: sent.append(
                             {"to": to, "subject": subject, "text": text, "html": html}))

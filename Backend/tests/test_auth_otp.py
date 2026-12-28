@@ -18,10 +18,11 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, select, update
 
 from app.core.config import settings
 from app.core.database import SessionLocal
+from app.core.rate_limit import limiter
 from app.main import app
 from app.models.email_otp import EmailOtp
 from app.models.user import User
@@ -173,7 +174,7 @@ def test_sign_in_with_a_code(client, outbox, address):
     assert post(client, "verify-otp", email=email, purpose="login", otp=code_in(outbox)).status_code == 400
 
 
-def test_unknown_address_looks_the_same_and_gets_nothing(client, outbox, address):
+def test_unknown_address_looks_the_same_and_gets_no_code(client, outbox, address):
     known = address()
     sign_up(client, outbox, known)
     unknown = address()
@@ -182,7 +183,10 @@ def test_unknown_address_looks_the_same_and_gets_nothing(client, outbox, address
         a = post(client, path, email=known, **extra)
         b = post(client, path, email=unknown, **extra)
         assert (a.status_code, a.json()) == (b.status_code, b.json())
-        assert [m["to"] for m in outbox[sent_before:]] == [known]
+        sent = outbox[sent_before:]
+        assert [m["to"] for m in sent] == [known, unknown]
+        assert re.search(r"\b\d{6}\b", sent[0]["text"])
+        assert "no active account" in sent[1]["text"] and not re.search(r"\b\d{6}\b", sent[1]["text"])
         # the cooldown applies to both
         assert post(client, path, email=unknown, **extra).status_code == 429
 
@@ -437,3 +441,174 @@ def test_sign_up_answers_502_and_keeps_no_code_when_gmail_refuses(client, addres
     assert (resp.status_code, resp.json()["detail"]["code"]) == (502, "email_failed")
     with SessionLocal() as session:
         assert session.scalars(select(EmailOtp).where(EmailOtp.email == email)).all() == []
+
+
+# ---------- who receives a code ----------
+
+class _EnvelopeSMTP(smtplib.SMTP):
+    """smtplib's own send_message, stopped at the envelope: (MAIL FROM, RCPT TO, mail)."""
+
+    sent: list = []
+
+    def __init__(self, host, port, timeout):
+        super().__init__()  # no host: nothing is connected
+
+    def __exit__(self, *_):
+        return False
+
+    def ehlo_or_helo_if_needed(self):
+        pass  # no server to greet
+
+    def starttls(self, context):
+        pass
+
+    def login(self, user, password):
+        pass
+
+    def sendmail(self, from_addr, to_addrs, msg, mail_options=(), rcpt_options=()):
+        self.sent.append((from_addr, list(to_addrs), message_from_bytes(msg, policy=policy.default)))
+        return {}
+
+
+@pytest.fixture
+def smtp(monkeypatch):
+    """The real send_email over a fake Gmail SMTP server."""
+    monkeypatch.undo()
+    _EnvelopeSMTP.sent = []
+    monkeypatch.setattr(smtplib, "SMTP", _EnvelopeSMTP)
+    monkeypatch.setattr(settings, "gmail_address", "sender@gmail.com")
+    monkeypatch.setattr(settings, "gmail_app_password", "not-a-real-password")
+    monkeypatch.setattr(settings, "gmail_refresh_token", "")
+    monkeypatch.setattr(settings, "otp_max_sends_per_day_total", 1_000_000)
+    return _EnvelopeSMTP.sent
+
+
+def delivered_code(smtp, to: str) -> str:
+    """The code in the latest mail, which must have gone from the sender to `to` alone."""
+    from_addr, to_addrs, message = smtp[-1]
+    assert (from_addr, to_addrs, message["To"]) == ("sender@gmail.com", [to], to)
+    return re.search(r"\b(\d{6})\b", message.get_body(("plain",)).get_content()).group(1)
+
+
+def test_two_people_each_get_their_own_codes(client, smtp, address):
+    people = [address(), address()]
+
+    def check(path, email, otp, **extra):
+        return post(client, path, email=email, otp=otp, **extra)
+
+    # sign-up, then a resend: each code goes only to the address that asked
+    codes = {}
+    for email in people:
+        assert post(client, "send-otp", email=f"  {email.upper()} ", purpose="register").status_code == 200
+        delivered_code(smtp, email)
+        age_codes(email, seconds=61)
+        assert post(client, "send-otp", email=email, purpose="register").status_code == 200
+        codes[email] = delivered_code(smtp, email)
+    first, second = people
+    if codes[first] != codes[second]:
+        assert check("verify-otp", second, codes[first], purpose="register").status_code == 400
+    for email in people:
+        verified = check("verify-otp", email, codes[email], purpose="register")
+        assert verified.status_code == 200, verified.text
+        assert post(client, "register", name="Otp User", email=email, password=PASSWORD,
+                    verification_token=verified.json()["verification_token"]).status_code == 201
+
+    # sign-in and reset codes are addressed the same way
+    for email in people:
+        assert post(client, "send-otp", email=email, purpose="login").status_code == 200
+        assert check("verify-otp", email, delivered_code(smtp, email), purpose="login").status_code == 200
+        assert post(client, "forgot-password", email=email).status_code == 200
+        assert check("verify-reset-otp", email, delivered_code(smtp, email)).status_code == 200
+
+
+@pytest.mark.parametrize("has_account", [True, False])
+@pytest.mark.parametrize("path,purpose", [("send-otp", "login"), ("forgot-password", "reset")])
+def test_failed_sign_in_and_reset_emails_are_not_reported_as_sent(
+        client, outbox, address, monkeypatch, path, purpose, has_account):
+    email = address()
+    if has_account:
+        sign_up(client, outbox, email)
+
+    def fail(*_):
+        raise email_service.EmailError("down")
+
+    working = email_service.send_email
+    monkeypatch.setattr(email_service, "send_email", fail)
+    resp = post(client, path, email=email)
+    assert (resp.status_code, resp.json()["detail"]["code"]) == (502, "email_failed")
+    with SessionLocal() as session:
+        assert session.scalar(select(EmailOtp).where(EmailOtp.email == email, EmailOtp.purpose == purpose)) is None
+    # nothing was sent, so asking again is not held back by the cooldown
+    monkeypatch.setattr(email_service, "send_email", working)
+    assert post(client, path, email=email).status_code == 200
+
+
+# ---------- enumeration and abuse ----------
+
+def test_known_and_unknown_addresses_are_answered_alike(client, outbox, address, monkeypatch):
+    monkeypatch.setattr(settings, "otp_max_sends_per_day", 4)
+    known, unknown = address(), address()
+    sign_up(client, outbox, known)
+    age_codes(known, days=2)  # start both with a clean allowance
+
+    def answers(email, path, **extra):
+        limiter.clear()  # the per-network limit is not under test here
+        seen = []
+        def ask(endpoint=path, **body):
+            r = post(client, endpoint, email=email, **body)
+            detail = r.json().get("detail") or r.json()
+            detail.pop("retry_after", None)
+            if detail.get("code") == "cooldown":
+                detail.pop("message")  # it counts down the seconds
+            seen.append((r.status_code, detail))
+        ask(**extra)                                                  # sent
+        ask(**extra)                                                  # cooldown
+        check = "verify-otp" if path == "send-otp" else "verify-reset-otp"
+        sent_codes = [c for m in outbox if m["to"] == email for c in re.findall(r"\b\d{6}\b", m["text"])]
+        guess = next(g for g in ("000000", "111111") if g not in sent_codes)
+        ask(check, otp=guess, **extra)                                # wrong code
+        for _ in range(3):
+            age_codes(email, seconds=61)
+            ask(**extra)
+        age_codes(email, seconds=61)
+        ask(**extra)                                                  # daily cap
+        return seen
+
+    for path, extra in (("send-otp", {"purpose": "login"}), ("forgot-password", {})):
+        a, b = answers(known, path, **extra), answers(unknown, path, **extra)
+        assert a == b
+        assert [status for status, _ in a] == [200, 429, 400, 200, 200, 200, 429]
+        for email in (known, unknown):
+            age_codes(email, days=2)
+
+
+def test_one_address_has_a_daily_cap(client, address, monkeypatch):
+    monkeypatch.setattr(settings, "otp_max_sends_per_day", 2)
+    email = address()
+    for _ in range(2):
+        assert post(client, "send-otp", email=email, purpose="login").status_code == 200
+        age_codes(email, hours=2)  # outside the cooldown and the hourly count
+    over = post(client, "forgot-password", email=email)
+    assert over.status_code == 429 and over.json()["detail"]["code"] == "rate_limited"
+    assert over.json()["detail"]["retry_after"] > 3600
+
+
+def test_all_addresses_together_have_a_daily_cap(client, outbox, address, monkeypatch):
+    with SessionLocal() as session:
+        today = session.scalar(select(func.count()).select_from(EmailOtp).where(
+            EmailOtp.created_at > datetime.now(timezone.utc) - timedelta(days=1)))
+    monkeypatch.setattr(settings, "otp_max_sends_per_day_total", today + 1)
+    assert post(client, "send-otp", email=address(), purpose="register").status_code == 200
+    over = post(client, "forgot-password", email=address())
+    assert over.status_code == 429 and over.json()["detail"]["code"] == "rate_limited"
+    assert len(outbox) == 1
+
+
+def test_one_network_address_has_a_daily_cap(client, outbox, address, monkeypatch):
+    from app.api.routes import auth
+    monkeypatch.setattr(auth, "SENDS_PER_IP_DAY", 2)
+    for _ in range(2):
+        assert post(client, "forgot-password", email=address()).status_code == 200
+    over = post(client, "send-otp", email=address(), purpose="register")
+    assert over.status_code == 429 and over.json()["detail"]["retry_after"] > auth.WINDOW
+    assert len(outbox) == 2

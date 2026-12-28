@@ -12,3 +12,7 @@ export function approvalContext(messages) {
     ? { confirmationId: card.confirmationId, confirmationStep: card.confirmationStep ?? 1 }
     : { confirmationId: null, confirmationStep: 0 }
 }
+
+export function isForgottenConversation(error, conversationId) {
+  return !!conversationId && error?.status === 404 && error.message === 'Conversation not found'
+}
